@@ -1,7 +1,9 @@
 ; RustPDF Windows Installer Script (Inno Setup 6)
 
 #define MyAppName "RustPDF"
-#define MyAppVersion "0.2.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.2.0"
+#endif
 #define MyAppPublisher "RustPDF Team"
 #define MyAppExeName "rustpdf.exe"
 #define MyAppAssocExt ".pdf"
