@@ -1,0 +1,28 @@
+feature,area,priority,original,clone,notes
+Fast PDF Viewer with smooth zoom and pan,viewer,must,yes,yes,Direct GPU rendering with egui + Ctrl+Scroll & Fit Width/Fit Page
+Page Navigation & Jump-to-page,viewer,must,yes,yes,Ctrl+G Jump-to-page modal + PageUp/PageDown/Home/End + HUD
+Thumbnail preview sidebar & Bookmarks tree,navigation,must,yes,yes,Rendered miniature page thumbnails + interactive Document Outline/Bookmarks
+In-place Save (Ctrl+S) & Save As (Ctrl+Shift+S),editor,must,yes,yes,Atomic in-place save of annotations/redactions/rotations/page order with unsaved-changes guard
+Native Print Dialog (Ctrl+P),viewer,must,yes,yes,Offline Windows GDI PrintDlgW + StretchDIBits printer rendering
+Open Password-Protected PDFs,security,must,yes,yes,Automatic password prompt modal & decryption
+Password protection & encryption (Standard 128-bit),security,must,yes,yes,Real offline PDF Standard Security Handler (R3 128-bit RC4) with permissions
+PDF Merge (combine multiple PDFs into one),tools,must,yes,yes,Preserves inherited page resources & MediaBox
+PDF Split (extract specific page ranges),tools,must,yes,yes,Direct stream extraction preserving resources
+Rotate pages in-place (90° increments CW/CCW),page organization,must,yes,yes,Instant in-place rotation without temporary file spam
+Delete / Reorder pages in-place,page organization,must,yes,yes,Interactive visual page organizer with direct Ctrl+S save
+Text selection & clipboard copy,viewer,should,yes,yes,Interactive text segment selection & Ctrl+C copy
+Text Highlighting & Annotation (saved to PDF),annotation,should,yes,yes,Translucent ExtGState highlights persisted into PDF streams
+Freehand Drawing / Ink & Signature (saved to PDF),annotation,should,yes,yes,Vector path strokes persisted into PDF streams
+Sticky / Text Note Annotations (saved to PDF),annotation,should,yes,yes,Click-to-place text note cards persisted into PDF streams
+Permanent PDF Redaction (destroys underlying text),security,should,yes,yes,Physical page raster-redaction + stream stripping so secret text cannot be extracted
+PDF Compression & Object stream optimization,tools,should,yes,yes,In-place or Save-As stream compression & orphan pruning
+Dark Mode / Night Reading Paper Inversion,viewer,should,yes,yes,Real pixel luminance inversion for comfortable night reading
+Persistent Recent Files on Home Screen,navigation,should,yes,yes,Saved in AppData config.json with quick open & history management
+Export to Images (PNG per page),export,should,yes,yes,Batch high-res page rendering via PDFium
+Watermark (diagonal translucent text across pages),tools,could,yes,yes,In-place or Save-As ExtGState translucent watermark preserving indirect /Resources
+Form Filling (AcroForms),forms,could,yes,partial,Form data rendered via PDFium; interactive editing scheduled for next phase
+Text Search / Find in Document (Ctrl+F),viewer,could,yes,yes,Live multi-page visual search with glowing in-page highlights & instant jump
+PDF to Plain Text conversion,tools,could,yes,yes,Stream text extraction to .txt
+On-Demand Windows OCR for Scanned Pages,tools,could,yes,yes,Offline Windows OCR engine triggered on demand without freezing scroll
+Adobe Creative Cloud Sync,cloud,skip,yes,skip,Deliberately excluded to keep app 100% offline and zero cloud dependency
+Adobe Advertising & Telemetry Services,telemetry,skip,yes,skip,Deliberately excluded to protect user privacy and avoid background CPU drain
