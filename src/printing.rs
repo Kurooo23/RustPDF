@@ -176,12 +176,119 @@ pub fn print_pdf_document(
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const MACOS_PRINT_JXA: &str = r#"
+ObjC.import("PDFKit");
+ObjC.import("AppKit");
+function run(argv) {
+  var app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+  app.activateIgnoringOtherApps(true);
+  var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+  if (!doc || doc.isNil()) return "ERR:Gagal memuat dokumen untuk dicetak";
+  var stdinData = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+  var pw = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(stdinData, $.NSUTF8StringEncoding));
+  if (doc.isLocked && (!pw || !doc.unlockWithPassword(pw))) {
+    return "ERR:Kata sandi PDF tidak valid untuk mencetak";
+  }
+  var pages = Number(doc.pageCount);
+  if (pages <= 0) return "ERR:Dokumen tidak memiliki halaman";
+  var pi = $.NSPrintInfo.sharedPrintInfo;
+  var op = doc.printOperationForPrintInfoScalingModeAutoRotate(pi, 1, true);
+  if (!op || op.isNil()) return "ERR:Gagal membuat operasi cetak macOS";
+  if (argv.length > 1 && argv[1]) op.jobTitle = $(argv[1]);
+  op.showsPrintPanel = true;
+  op.showsProgressPanel = true;
+  return op.runOperation ? ("OK:" + pages) : "CANCEL";
+}
+"#;
+
+#[cfg(target_os = "macos")]
+fn parse_macos_print_output(stdout: &str) -> Result<usize, String> {
+    let trimmed = stdout.trim();
+    if let Some(n) = trimmed.strip_prefix("OK:") {
+        n.parse::<usize>()
+            .map_err(|_| format!("Output cetak macOS tidak valid: {}", trimmed))
+    } else if trimmed == "CANCEL" {
+        Err("Pencetakan dibatalkan".to_string())
+    } else if let Some(msg) = trimmed.strip_prefix("ERR:") {
+        Err(msg.to_string())
+    } else {
+        Err(format!("Gagal mencetak di macOS: {}", trimmed))
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn print_pdf_document(
+    _pdfium: &Pdfium,
+    pdf_path: &Path,
+    password: Option<&str>,
+    doc_title: &str,
+) -> Result<usize, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("osascript")
+        .args([
+            "-l",
+            "JavaScript",
+            "-e",
+            MACOS_PRINT_JXA,
+            &pdf_path.to_string_lossy(),
+            doc_title,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Gagal membuka dialog cetak macOS: {}", e))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Some(pw) = password {
+            let _ = stdin.write_all(pw.as_bytes());
+        }
+    }
+
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("Gagal menunggu proses cetak macOS: {}", e))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "Gagal menjalankan dialog cetak macOS".to_string()
+        } else {
+            format!("Gagal mencetak di macOS: {}", stderr)
+        });
+    }
+
+    parse_macos_print_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn print_pdf_document(
     _pdfium: &Pdfium,
     _pdf_path: &Path,
     _password: Option<&str>,
     _doc_title: &str,
 ) -> Result<usize, String> {
-    Err("Pencetakan langsung hanya didukung di Windows".to_string())
+    Err("Pencetakan langsung hanya didukung di Windows dan macOS".to_string())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_macos_print_output_handles_ok_cancel_and_error() {
+        assert_eq!(parse_macos_print_output("OK:5\n"), Ok(5));
+        assert_eq!(
+            parse_macos_print_output("CANCEL\n"),
+            Err("Pencetakan dibatalkan".to_string())
+        );
+        assert_eq!(
+            parse_macos_print_output("ERR:Dokumen tidak memiliki halaman"),
+            Err("Dokumen tidak memiliki halaman".to_string())
+        );
+    }
 }
