@@ -1,0 +1,254 @@
+name: Release (Windows, macOS, Linux)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label for manual test build (e.g. 0.2.0)"
+        required: false
+        default: "0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            os: windows-latest
+            platform: windows
+            arch: x64
+          - label: macOS ARM64
+            os: macos-latest
+            platform: macos
+            arch: arm64
+          - label: Linux x64
+            os: ubuntu-latest
+            platform: linux
+            arch: x64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/')"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: ${VERSION}"
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libgtk-3-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libgl1-mesa-dev \
+            libfontconfig1-dev \
+            libssl-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package Windows (Installer + Portable ZIP)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $version = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "release-assets", "staging", "dist" | Out-Null
+
+          # Ensure pdfium.dll is present in dist/
+          if (-not (Test-Path "dist/pdfium.dll")) {
+            if (Test-Path "pdfium.dll") {
+              Copy-Item "pdfium.dll" "dist/pdfium.dll" -Force
+            } else {
+              Write-Host "Downloading PDFium for Windows x64..."
+              Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz" -OutFile "pdfium.tgz"
+              tar -xzf "pdfium.tgz" -C "staging"
+              Copy-Item "staging/bin/pdfium.dll" "dist/pdfium.dll" -Force
+              Remove-Item "pdfium.tgz" -Force
+            }
+          }
+
+          Copy-Item "target/release/rustpdf.exe" "dist/rustpdf.exe" -Force
+
+          # Build Portable ZIP
+          $portableDir = "staging/RustPDF-$version-windows-x64"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item "dist/rustpdf.exe", "dist/pdfium.dll", "README.md", "LICENSE" $portableDir -Force
+          Compress-Archive -Path "$portableDir/*" -DestinationPath "release-assets/RustPDF-$version-windows-x64-portable.zip" -Force
+
+          # Build Inno Setup Installer
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = (Get-Command ISCC.exe).Source
+          }
+          & $iscc "/DMyAppVersion=$version" "installer\RustPDF.iss"
+          Copy-Item "installer/output/RustPDF-Setup-$version.exe" "release-assets/RustPDF-Setup-$version-windows-x64.exe" -Force
+
+      - name: Package macOS (DMG App Bundle + tar.gz)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          mkdir -p release-assets staging/pdfium
+
+          # Download matching PDFium dylib for macOS ARM64
+          curl -sSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-arm64.tgz" -o pdfium.tgz
+          tar -xzf pdfium.tgz -C staging/pdfium
+          rm pdfium.tgz
+
+          # Portable tar.gz
+          PORTABLE="staging/RustPDF-${VERSION}-macos-arm64"
+          mkdir -p "${PORTABLE}"
+          cp target/release/rustpdf "${PORTABLE}/rustpdf"
+          cp staging/pdfium/lib/libpdfium.dylib "${PORTABLE}/libpdfium.dylib"
+          chmod +x "${PORTABLE}/rustpdf"
+          cp README.md LICENSE "${PORTABLE}/"
+          tar -czf "release-assets/RustPDF-${VERSION}-macos-arm64.tar.gz" -C staging "RustPDF-${VERSION}-macos-arm64"
+
+          # .app bundle + DMG
+          APP="staging/dmg/RustPDF.app"
+          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+          cp target/release/rustpdf "${APP}/Contents/MacOS/rustpdf"
+          cp staging/pdfium/lib/libpdfium.dylib "${APP}/Contents/MacOS/libpdfium.dylib"
+          chmod +x "${APP}/Contents/MacOS/rustpdf"
+          cp assets/app_icon.png "${APP}/Contents/Resources/app_icon.png"
+
+          cat > "${APP}/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>RustPDF</string>
+            <key>CFBundleDisplayName</key>
+            <string>RustPDF</string>
+            <key>CFBundleIdentifier</key>
+            <string>id.rustpdf.app</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleExecutable</key>
+            <string>rustpdf</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          ln -s /Applications staging/dmg/Applications
+          hdiutil create -volname "RustPDF ${VERSION}" -srcfolder staging/dmg -ov -format UDZO \
+            "release-assets/RustPDF-${VERSION}-macos-arm64.dmg"
+
+      - name: Package Linux (tar.gz)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          mkdir -p release-assets staging/pdfium
+
+          # Download matching PDFium shared library for Linux x64
+          curl -sSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-linux-x64.tgz" -o pdfium.tgz
+          tar -xzf pdfium.tgz -C staging/pdfium
+          rm pdfium.tgz
+
+          PORTABLE="staging/RustPDF-${VERSION}-linux-x64"
+          mkdir -p "${PORTABLE}"
+          cp target/release/rustpdf "${PORTABLE}/rustpdf"
+          cp staging/pdfium/lib/libpdfium.so "${PORTABLE}/libpdfium.so"
+          chmod +x "${PORTABLE}/rustpdf"
+          cp README.md LICENSE "${PORTABLE}/"
+          cp assets/app_icon.png "${PORTABLE}/rustpdf.png"
+
+          cat > "${PORTABLE}/install.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          DEST="${HOME}/.local/share/rustpdf"
+          BIN="${HOME}/.local/bin"
+          APPS="${HOME}/.local/share/applications"
+
+          mkdir -p "$DEST" "$BIN" "$APPS"
+          cp "$DIR/rustpdf" "$DIR/libpdfium.so" "$DIR/rustpdf.png" "$DEST/"
+          chmod +x "$DEST/rustpdf"
+          ln -sf "$DEST/rustpdf" "$BIN/rustpdf"
+
+          cat > "$APPS/rustpdf.desktop" <<DESKTOP
+          [Desktop Entry]
+          Name=RustPDF
+          Comment=Lightweight Offline PDF Reader, Editor & Toolkit
+          Exec=${DEST}/rustpdf %f
+          Icon=${DEST}/rustpdf.png
+          Type=Application
+          Categories=Office;Viewer;
+          MimeType=application/pdf;
+          Terminal=false
+          DESKTOP
+
+          echo "RustPDF installed to $DEST (launcher: $BIN/rustpdf)"
+          EOF
+          chmod +x "${PORTABLE}/install.sh"
+
+          tar -czf "release-assets/RustPDF-${VERSION}-linux-x64.tar.gz" -C staging "RustPDF-${VERSION}-linux-x64"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustpdf-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
