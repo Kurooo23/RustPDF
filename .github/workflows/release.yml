@@ -26,14 +26,26 @@ jobs:
             os: windows-latest
             platform: windows
             arch: x64
-          - label: macOS ARM64
+            target: x86_64-pc-windows-msvc
+            pdfium_arch: x64
+          - label: macOS Apple Silicon (ARM64)
             os: macos-latest
             platform: macos
             arch: arm64
+            target: aarch64-apple-darwin
+            pdfium_arch: arm64
+          - label: macOS Intel (x64)
+            os: macos-latest
+            platform: macos
+            arch: x64
+            target: x86_64-apple-darwin
+            pdfium_arch: x64
           - label: Linux x64
             os: ubuntu-latest
             platform: linux
             arch: x64
+            target: x86_64-unknown-linux-gnu
+            pdfium_arch: x64
 
     steps:
       - name: Checkout repository
@@ -70,18 +82,23 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.target }}
 
       - name: Build release binary
-        run: cargo build --release --locked
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package Windows (Installer + Portable ZIP)
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $version = "${{ steps.ver.outputs.version }}"
+          $binPath = "target/${{ matrix.target }}/release/rustpdf.exe"
           New-Item -ItemType Directory -Force -Path "release-assets", "staging", "dist" | Out-Null
 
           # Ensure pdfium.dll is present in dist/
@@ -97,7 +114,7 @@ jobs:
             }
           }
 
-          Copy-Item "target/release/rustpdf.exe" "dist/rustpdf.exe" -Force
+          Copy-Item $binPath "dist/rustpdf.exe" -Force
 
           # Build Portable ZIP
           $portableDir = "staging/RustPDF-$version-windows-x64"
@@ -119,26 +136,29 @@ jobs:
         shell: bash
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
+          ARCH="${{ matrix.arch }}"
+          PDFIUM_ARCH="${{ matrix.pdfium_arch }}"
+          BIN_PATH="target/${{ matrix.target }}/release/rustpdf"
           mkdir -p release-assets staging/pdfium
 
-          # Download matching PDFium dylib for macOS ARM64
-          curl -sSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-arm64.tgz" -o pdfium.tgz
+          # Download matching PDFium dylib for macOS arch
+          curl -sSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-${PDFIUM_ARCH}.tgz" -o pdfium.tgz
           tar -xzf pdfium.tgz -C staging/pdfium
           rm pdfium.tgz
 
           # Portable tar.gz
-          PORTABLE="staging/RustPDF-${VERSION}-macos-arm64"
+          PORTABLE="staging/RustPDF-${VERSION}-macos-${ARCH}"
           mkdir -p "${PORTABLE}"
-          cp target/release/rustpdf "${PORTABLE}/rustpdf"
+          cp "${BIN_PATH}" "${PORTABLE}/rustpdf"
           cp staging/pdfium/lib/libpdfium.dylib "${PORTABLE}/libpdfium.dylib"
           chmod +x "${PORTABLE}/rustpdf"
           cp README.md LICENSE "${PORTABLE}/"
-          tar -czf "release-assets/RustPDF-${VERSION}-macos-arm64.tar.gz" -C staging "RustPDF-${VERSION}-macos-arm64"
+          tar -czf "release-assets/RustPDF-${VERSION}-macos-${ARCH}.tar.gz" -C staging "RustPDF-${VERSION}-macos-${ARCH}"
 
           # .app bundle + DMG
           APP="staging/dmg/RustPDF.app"
           mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
-          cp target/release/rustpdf "${APP}/Contents/MacOS/rustpdf"
+          cp "${BIN_PATH}" "${APP}/Contents/MacOS/rustpdf"
           cp staging/pdfium/lib/libpdfium.dylib "${APP}/Contents/MacOS/libpdfium.dylib"
           chmod +x "${APP}/Contents/MacOS/rustpdf"
           cp assets/app_icon.png "${APP}/Contents/Resources/app_icon.png"
@@ -170,13 +190,14 @@ jobs:
 
           ln -s /Applications staging/dmg/Applications
           hdiutil create -volname "RustPDF ${VERSION}" -srcfolder staging/dmg -ov -format UDZO \
-            "release-assets/RustPDF-${VERSION}-macos-arm64.dmg"
+            "release-assets/RustPDF-${VERSION}-macos-${ARCH}.dmg"
 
-      - name: Package Linux (tar.gz)
+      - name: Package Linux (.deb Installer + tar.gz)
         if: matrix.platform == 'linux'
         shell: bash
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
+          BIN_PATH="target/${{ matrix.target }}/release/rustpdf"
           mkdir -p release-assets staging/pdfium
 
           # Download matching PDFium shared library for Linux x64
@@ -184,9 +205,10 @@ jobs:
           tar -xzf pdfium.tgz -C staging/pdfium
           rm pdfium.tgz
 
+          # 1. Portable tar.gz with install.sh
           PORTABLE="staging/RustPDF-${VERSION}-linux-x64"
           mkdir -p "${PORTABLE}"
-          cp target/release/rustpdf "${PORTABLE}/rustpdf"
+          cp "${BIN_PATH}" "${PORTABLE}/rustpdf"
           cp staging/pdfium/lib/libpdfium.so "${PORTABLE}/libpdfium.so"
           chmod +x "${PORTABLE}/rustpdf"
           cp README.md LICENSE "${PORTABLE}/"
@@ -222,6 +244,46 @@ jobs:
           chmod +x "${PORTABLE}/install.sh"
 
           tar -czf "release-assets/RustPDF-${VERSION}-linux-x64.tar.gz" -C staging "RustPDF-${VERSION}-linux-x64"
+
+          # 2. Debian/Ubuntu .deb package (double-click install)
+          DEB="staging/rustpdf_${VERSION}_amd64"
+          mkdir -p "${DEB}/DEBIAN" \
+                   "${DEB}/opt/rustpdf" \
+                   "${DEB}/usr/bin" \
+                   "${DEB}/usr/share/applications" \
+                   "${DEB}/usr/share/icons/hicolor/512x512/apps"
+
+          cp "${BIN_PATH}" "${DEB}/opt/rustpdf/rustpdf"
+          cp staging/pdfium/lib/libpdfium.so "${DEB}/opt/rustpdf/libpdfium.so"
+          chmod 0755 "${DEB}/opt/rustpdf/rustpdf"
+          ln -s /opt/rustpdf/rustpdf "${DEB}/usr/bin/rustpdf"
+          cp assets/app_icon.png "${DEB}/usr/share/icons/hicolor/512x512/apps/rustpdf.png"
+
+          cat > "${DEB}/usr/share/applications/rustpdf.desktop" <<EOF
+          [Desktop Entry]
+          Name=RustPDF
+          Comment=Lightweight Offline PDF Reader, Editor & Toolkit
+          Exec=/opt/rustpdf/rustpdf %f
+          Icon=rustpdf
+          Type=Application
+          Categories=Office;Viewer;
+          MimeType=application/pdf;
+          Terminal=false
+          EOF
+
+          cat > "${DEB}/DEBIAN/control" <<EOF
+          Package: rustpdf
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Depends: libgtk-3-0 | libgtk-3-0t64, libgl1, libxkbcommon0, libfontconfig1
+          Maintainer: RustPDF Team
+          Description: Lightweight offline PDF reader, editor, and toolkit built in Rust
+          EOF
+          chmod 0644 "${DEB}/DEBIAN/control"
+
+          dpkg-deb --build --root-owner-group "${DEB}" "release-assets/rustpdf_${VERSION}_amd64.deb"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
