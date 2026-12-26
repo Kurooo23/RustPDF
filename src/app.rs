@@ -254,7 +254,27 @@ impl RustPdfApp {
             }
             cc.egui_ctx.set_fonts(fonts);
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(sym_bytes) = std::fs::read("/System/Library/Fonts/Apple Symbols.ttf") {
+                let mut fonts = egui::FontDefinitions::default();
+                fonts
+                    .font_data
+                    .insert("apple_symbols".to_owned(), egui::FontData::from_owned(sym_bytes));
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .push("apple_symbols".to_owned());
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Monospace)
+                    .or_default()
+                    .push("apple_symbols".to_owned());
+                cc.egui_ctx.set_fonts(fonts);
+            }
+        }
+        #[cfg(all(not(windows), not(target_os = "macos")))]
         let _ = cc;
         Self::default()
     }
@@ -919,27 +939,9 @@ impl RustPdfApp {
             return None;
         }
 
-        let script_path = temp_dir.join("rustpdf_ocr_engine.ps1");
-        if !script_path.exists() {
-            let script_content = include_str!("../ocr_engine.ps1");
-            let _ = std::fs::write(&script_path, script_content);
-        }
-
-        let output = std::process::Command::new("powershell")
-            .args([
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                &script_path.to_string_lossy(),
-                "-ImagePath",
-                &temp_img_path.to_string_lossy(),
-            ])
-            .output()
-            .ok()?;
-
+        let stdout_str = run_platform_ocr_json(&temp_img_path);
         let _ = std::fs::remove_file(&temp_img_path);
-
-        let stdout_str = String::from_utf8_lossy(&output.stdout);
+        let stdout_str = stdout_str?;
         let clean_json: String = stdout_str
             .chars()
             .map(|c| {
@@ -1687,16 +1689,16 @@ impl eframe::App for RustPdfApp {
 
                     // Right Area: Quick Action icons & Find text search box
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Open file folder / Explorer highlight (replaces fake Share)
-                        if ui
-                            .button("📂")
-                            .on_hover_text("Tampilkan di Windows Explorer")
-                            .clicked()
-                        {
+                        // Open file folder / Finder or Explorer highlight (replaces fake Share)
+                        #[cfg(target_os = "macos")]
+                        let reveal_tooltip = "Tampilkan di Finder";
+                        #[cfg(windows)]
+                        let reveal_tooltip = "Tampilkan di Windows Explorer";
+                        #[cfg(all(not(windows), not(target_os = "macos")))]
+                        let reveal_tooltip = "Tampilkan di File Manager";
+                        if ui.button("📂").on_hover_text(reveal_tooltip).clicked() {
                             if let Some(doc) = &self.loaded_doc {
-                                let _ = std::process::Command::new("explorer")
-                                    .args(["/select,", &doc.path.to_string_lossy()])
-                                    .spawn();
+                                reveal_in_file_manager(&doc.path);
                             } else if let Some(path) = rfd::FileDialog::new()
                                 .add_filter("PDF", &["pdf"])
                                 .pick_file()
@@ -3262,10 +3264,13 @@ impl RustPdfApp {
 
                         if let Some(link) = clicked_link {
                             if let Some(url) = link.target_url {
-                                self.status_message = format!("Membuka tautan: {}", url);
-                                let _ = std::process::Command::new("rundll32")
-                                    .args(["url.dll,FileProtocolHandler", &url])
-                                    .spawn();
+                                if is_safe_external_url(&url) {
+                                    self.status_message = format!("Membuka tautan: {}", url);
+                                    open_external_url(&url);
+                                } else {
+                                    self.status_message =
+                                        format!("Tautan diblokir (skema tidak diizinkan): {}", url);
+                                }
                             } else if let Some(target_p) = link.target_page {
                                 let clamped = target_p.clamp(1, total_pages);
                                 self.scroll_to_page = Some(clamped);
@@ -4967,5 +4972,201 @@ impl RustPdfApp {
             self.frames_since_trim = 0;
             trim_process_working_set();
         }
+    }
+}
+
+fn is_safe_external_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
+}
+
+fn open_external_url(url: &str) {
+    let url = url.trim();
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn reveal_in_file_manager(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer")
+            .args(["/select,", &path.to_string_lossy()])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let _ = std::process::Command::new("open")
+            .arg("-R")
+            .arg(abs)
+            .spawn();
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        if let Some(dir) = path.parent() {
+            let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+const MACOS_OCR_JXA: &str = r#"
+ObjC.import("Vision");
+ObjC.import("AppKit");
+function run(argv) {
+  var path = argv[0];
+  var rep = $.NSBitmapImageRep.imageRepWithContentsOfFile(path);
+  if (!rep || rep.isNil()) return "{}";
+  var w = Number(rep.pixelsWide);
+  var h = Number(rep.pixelsHigh);
+  var req = $.VNRecognizeTextRequest.alloc.init;
+  req.recognitionLevel = $.VNRequestTextRecognitionLevelAccurate;
+  req.usesLanguageCorrection = true;
+  var handler = $.VNImageRequestHandler.alloc.initWithURLOptions(
+    $.NSURL.fileURLWithPath(path),
+    $.NSDictionary.dictionary
+  );
+  handler.performRequestsError($.NSArray.arrayWithObject(req), $());
+  var obs = req.results;
+  var lines = [];
+  for (var i = 0; i < obs.count; i++) {
+    var cands = obs.objectAtIndex(i).topCandidates(1);
+    if (cands.count === 0) continue;
+    var cand = cands.objectAtIndex(0);
+    var lineStr = ObjC.unwrap(cand.string);
+    var words = [];
+    var re = /\S+/g, m;
+    while ((m = re.exec(lineStr)) !== null) {
+      var boxObj = cand.boundingBoxForRangeError({location: m.index, length: m[0].length}, $());
+      var b = (boxObj && !boxObj.isNil()) ? boxObj.boundingBox : obs.objectAtIndex(i).boundingBox;
+      words.push({
+        text: m[0],
+        x: b.origin.x * w,
+        y: (1.0 - b.origin.y - b.size.height) * h,
+        w: b.size.width * w,
+        h: b.size.height * h
+      });
+    }
+    if (words.length > 0) lines.push({ text: lineStr, words: words });
+  }
+  return JSON.stringify({ width: w, height: h, lines: lines });
+}
+"#;
+
+fn run_platform_ocr_json(img_path: &std::path::Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        let script_path = std::env::temp_dir().join("rustpdf_ocr_engine.ps1");
+        if !script_path.exists() {
+            let script_content = include_str!("../ocr_engine.ps1");
+            let _ = std::fs::write(&script_path, script_content);
+        }
+        let output = std::process::Command::new("powershell")
+            .args([
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                &script_path.to_string_lossy(),
+                "-ImagePath",
+                &img_path.to_string_lossy(),
+            ])
+            .output()
+            .ok()?;
+        Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("osascript")
+            .args([
+                "-l",
+                "JavaScript",
+                "-e",
+                MACOS_OCR_JXA,
+                &img_path.to_string_lossy(),
+            ])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let _ = img_path;
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_url_validation_allows_web_and_mailto_only() {
+        assert!(is_safe_external_url("https://example.com/a?b=1"));
+        assert!(is_safe_external_url("HTTP://example.com"));
+        assert!(is_safe_external_url("mailto:user@example.com"));
+        assert!(!is_safe_external_url("file:///Applications/Calculator.app"));
+        assert!(!is_safe_external_url("-a Calculator"));
+        assert!(!is_safe_external_url("javascript:alert(1)"));
+        assert!(!is_safe_external_url("https://example.com\nfoo"));
+        assert!(!is_safe_external_url(""));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_pdfium_binds_and_renders_page() {
+        let Some(pdfium) = bind_pdfium_library() else {
+            return; // skip on fresh checkouts without libpdfium.dylib
+        };
+        let tmp = std::env::temp_dir().join(format!("rustpdf_macos_test_{}.pdf", std::process::id()));
+        crate::stirling_tools::text_or_markdown_to_pdf("# Hello macOS\n\nPDFium smoke test.", "Test", &tmp)
+            .expect("generate test PDF");
+        let doc = pdfium
+            .load_pdf_from_file(&tmp, None)
+            .expect("PDFium loads generated PDF");
+        assert_eq!(doc.pages().len(), 1);
+        let page = doc.pages().get(0).unwrap();
+        let bmp = page
+            .render_with_config(&PdfRenderConfig::new().set_target_width(400))
+            .expect("PDFium renders page");
+        assert_eq!(bmp.width(), 400);
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_vision_ocr_extracts_text_and_bounds() {
+        let icon_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app_icon.png");
+        let json = run_platform_ocr_json(&icon_path).expect("Vision OCR returns output");
+        let parsed: OcrOutput = serde_json::from_str(&json).expect("valid OcrOutput JSON");
+        assert!(parsed.width > 0.0 && parsed.height > 0.0);
+        let all_words: Vec<&str> = parsed
+            .lines
+            .iter()
+            .flat_map(|l| l.words.iter().map(|w| w.text.as_str()))
+            .collect();
+        assert!(
+            all_words.iter().any(|w| w.contains("PDF")),
+            "expected 'PDF' in OCR words, got {:?}",
+            all_words
+        );
     }
 }

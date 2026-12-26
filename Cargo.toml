@@ -44,7 +44,7 @@ windows-sys = { version = "0.48", features = [
     "Win32_System_Memory",
 ] }
 
-[build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
 
 [profile.release]
