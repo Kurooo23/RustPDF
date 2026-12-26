@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.0-red" alt="Version 0.2.0" />
+    <img src="https://img.shields.io/badge/version-0.2.1-red" alt="Version 0.2.1" />
     <img src="https://img.shields.io/badge/language-Rust_2021-orange" alt="Rust 2021" />
     <img src="https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-blue" alt="Windows | macOS | Linux" />
     <img src="https://img.shields.io/badge/offline-100%25-brightgreen" alt="100% Offline" />
@@ -34,7 +34,7 @@ Banyak aplikasi PDF modern membutuhkan ratusan megabyte ruang disk, memakan ratu
 **RustPDF** dibangun sebagai aplikasi desktop native berbasis GPU (`eframe`/`egui`) yang menggabungkan:
 - **Rendering PDF fidelitas tinggi** melalui `pdfium.dll` lokal
 - **Manipulasi struktur PDF & enkripsi murni Rust** melalui `lopdf`
-- **Pencetakan & OCR bawaan Windows** secara lokal tanpa API eksternal
+- **Pencetakan & OCR bawaan OS** (Windows: `PrintDlgW`/GDI & `Windows.Media.Ocr`; macOS: PDFKit & Vision OCR) secara lokal tanpa API eksternal
 
 | Aspek | RustPDF |
 |---|---|
@@ -58,8 +58,8 @@ Banyak aplikasi PDF modern membutuhkan ratusan megabyte ruang disk, memakan ratu
 - **Seleksi Teks Presisi Karakter**: Drag untuk memilih per karakter, klik ganda untuk kata, atau per baris, lalu salin (`Ctrl+C`).
 - **Pencarian Teks Penuh**: Cari teks di seluruh halaman dokumen dengan navigasi hasil (`Ctrl+F`, `F3`, `Shift+F3`) dan sorotan visual.
 - **Tautan Interaktif (Hyperlinks)**: Mendukung klik tautan eksternal (URL) dan tautan internal antar halaman.
-- **OCR Offline untuk PDF Hasil Scan (Windows)**: Mengenali teks dari halaman berbasis gambar menggunakan `Windows.Media.Ocr` bawaan OS melalui skrip `ocr_engine.ps1` yang disematkan di dalam binary.
-- **Cetak Native Windows (`Ctrl+P`)**: Membuka dialog cetak standar Windows (`PrintDlgW`) dan me-render halaman langsung ke perangkat printer melalui GDI.
+- **OCR Offline untuk PDF Hasil Scan (Windows & macOS)**: Mengenali teks dari halaman berbasis gambar secara lokal menggunakan `Windows.Media.Ocr` (Windows, via `ocr_engine.ps1` yang disematkan) dan Apple Vision (macOS, via JXA).
+- **Cetak Native (`Ctrl+P`, Windows & macOS)**: Membuka dialog cetak standar OS (`PrintDlgW` + GDI di Windows, `PDFKit`/`AppKit` di macOS).
 - **Drag-and-Drop & Riwayat File**: Seret file PDF langsung ke jendela aplikasi, buka dari argumen CLI, dan akses cepat hingga 12 file terakhir.
 - **Properti Dokumen**: Menampilkan metadata (*Title*, *Author*, *Subject*, *Creator*, *Producer*), jumlah halaman, dan ukuran file.
 
@@ -160,7 +160,7 @@ Semua paket rilis tersedia di halaman **[GitHub Releases](https://github.com/Kur
 
 | Sistem Operasi | File Unduhan | Cara Pasang |
 |---|---|---|
-| **Windows x64** | `RustPDF-Setup-<versi>-windows-x64.exe` (atau langsung [`RustPDF-Setup-0.2.0.exe`](installer/output/RustPDF-Setup-0.2.0.exe)) | Klik dua kali, ikuti wizard instalasi |
+| **Windows x64** | `RustPDF-Setup-<versi>-windows-x64.exe` *(rilis terbaru di GitHub Releases; salinan lokal [`RustPDF-Setup-0.2.0.exe`](installer/output/RustPDF-Setup-0.2.0.exe) masih v0.2.0)* | Klik dua kali, ikuti wizard instalasi |
 | **Windows x64 (Portable)** | `RustPDF-<versi>-windows-x64-portable.zip` | Ekstrak lalu jalankan `rustpdf.exe` |
 | **macOS (Apple Silicon / M1–M4)** | `RustPDF-<versi>-macos-arm64.dmg` (atau `.tar.gz`) | Buka `.dmg`, seret `RustPDF.app` ke folder *Applications* |
 | **macOS (Intel x64)** | `RustPDF-<versi>-macos-x64.dmg` (atau `.tar.gz`) | Buka `.dmg`, seret `RustPDF.app` ke folder *Applications* |
@@ -256,7 +256,7 @@ RustPDF/
 │   ├── stirling_ui.rs          # Antarmuka katalog, pencarian, dan form Tool Suite
 │   └── pipeline.rs             # Engine workflow batch berantai & preset otomatis
 ├── installer/
-│   ├── RustPDF.iss             # Skrip installer Windows (Inno Setup 6, v0.2.0)
+│   ├── RustPDF.iss             # Skrip installer Windows (Inno Setup 6, v0.2.1)
 │   └── output/
 │       └── RustPDF-Setup-0.2.0.exe # Installer Windows siap pakai (~6.8 MB)
 ├── dist/
@@ -302,7 +302,7 @@ Lokasi file konfigurasi persisten (Windows):
 ## Catatan & Batasan Saat Ini
 
 - **Enkripsi RC4-128**: Fitur *Protect PDF* menggunakan *Standard Security Handler* V=2 / R=3 **RC4 128-bit** (ISO 32000-1 §7.6.3, kompatibel dengan pembaca PDF modern seperti Chrome, Edge, Foxit, dan PDFium) lengkap dengan izin *Print*, *Modify*, *Copy*, dan *Annotate*. Belum menggunakan AES-256.
-- **Fitur Spesifik Windows**: Pencetakan native (`PrintDlgW`/GDI), OCR bawaan (`Windows.Media.Ocr`), dan skrip `register_as_default.bat` saat ini khusus untuk Windows.
+- **Fitur Spesifik OS**: Pencetakan native dan OCR lokal didukung di Windows (`PrintDlgW`/GDI & `Windows.Media.Ocr`) serta macOS (PDFKit & Apple Vision). Skrip `register_as_default.bat` khusus untuk Windows; di Linux fitur cetak langsung & OCR belum tersedia.
 - **Ketergantungan `pdfium.dll`**: Tanpa `pdfium.dll` di sebelah executable, operasi berbasis `lopdf` tetap berjalan, tetapi rendering halaman dan beberapa fitur konversi/optimasi tidak tersedia.
 - **Catatan Upload GitHub**: Sebelum mempublikasikan repository, pastikan folder `target/` tidak ikut ter-commit (gunakan `.gitignore`). File `installer/output/RustPDF-Setup-0.2.0.exe` (~6.8 MB) sudah disiapkan agar dapat langsung diunduh dari GitHub (atau bisa dipindahkan ke **GitHub Releases** jika ingin ukuran git repository tetap kecil).
 
