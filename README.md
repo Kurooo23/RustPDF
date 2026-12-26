@@ -4,7 +4,7 @@
   <h1>RustPDF</h1>
   <p><strong>Pembaca, Editor, dan Toolkit PDF Native yang Ringan, Cepat, dan 100% Offline</strong></p>
   <p>
-    Alternatif desktop modern untuk Adobe Acrobat &amp; kumpulan utilitas PDF bergaya Stirling-PDF — ditulis dengan <strong>Rust</strong>, tanpa Electron, tanpa JVM, tanpa Docker, tanpa LibreOffice/Ghostscript, dan tanpa layanan cloud.
+    Aplikasi desktop PDF serba ada dengan 22 alat pengolahan dokumen — ditulis murni dengan <strong>Rust</strong>, tanpa Electron, tanpa JVM, tanpa Docker, tanpa LibreOffice/Ghostscript, dan tanpa layanan cloud.
   </p>
 
   <p>
@@ -52,7 +52,7 @@ Banyak aplikasi PDF modern membutuhkan ratusan megabyte ruang disk, memakan ratu
 - **Zoom & Navigasi Halus**: `Ctrl + Scroll`, `Ctrl + +/-/0`, *Fit Width*, *Fit Page*, dan loncat ke halaman tertentu (`Ctrl+G`).
 - **Sidebar Thumbnail & Bookmarks**: Pratinjau halaman mini (dengan aksi cepat putar/hapus) serta daftar isi (*outline/bookmarks*) interaktif.
 - **Mode Baca Gelap (*Dark Reading Mode*)**: Membalik luminansi halaman agar nyaman dibaca di lingkungan redup.
-- **Seleksi Teks Presisi Karakter**: Drag untuk memilih per karakter, klik ganda untuk kata, atau per baris, lalu salin (`Ctrl+C`) — bergaya Adobe Acrobat.
+- **Seleksi Teks Presisi Karakter**: Drag untuk memilih per karakter, klik ganda untuk kata, atau per baris, lalu salin (`Ctrl+C`).
 - **Pencarian Teks Penuh**: Cari teks di seluruh halaman dokumen dengan navigasi hasil (`Ctrl+F`, `F3`, `Shift+F3`) dan sorotan visual.
 - **Tautan Interaktif (Hyperlinks)**: Mendukung klik tautan eksternal (URL) dan tautan internal antar halaman.
 - **OCR Offline untuk PDF Hasil Scan (Windows)**: Mengenali teks dari halaman berbasis gambar menggunakan `Windows.Media.Ocr` bawaan OS melalui skrip `ocr_engine.ps1` yang disematkan di dalam binary.
@@ -71,7 +71,7 @@ Semua perubahan disimpan langsung ke dalam struktur PDF saat menekan `Ctrl+S` (S
 - **Organisasi Halaman In-Place**: Putar halaman, ubah urutan, atau hapus halaman langsung di dalam dokumen yang sedang terbuka.
 - **Proteksi & Watermark dari Editor**: Enkripsi dokumen dengan kata sandi serta tambah watermark teks langsung dengan tetap menjaga referensi `/Resources` dan font dokumen.
 
-### 3. Tool Suite (22 Alat — Terinspirasi Stirling-PDF)
+### 3. Tool Suite (22 Alat Pengolahan PDF)
 
 Dilengkapi kotak pencarian alat dan filter kategori langsung di dalam aplikasi:
 
@@ -110,7 +110,7 @@ Dilengkapi kotak pencarian alat dan filter kategori langsung di dalam aplikasi:
 | Alat | Fungsi |
 |---|---|
 | **Kompres PDF (3 Level)** | **Level 1 Lossless** (teks tetap tajam), **Level 2 Seimbang** (JPEG 75%), **Level 3 Maksimal** (JPEG 52% untuk scan besar). |
-| **Perbaiki PDF Rusak** | Bersihkan objek yatim/rusak dan bangun ulang tabel XRef ke PDF 1.7 (dengan fallback rekonstruksi via PDFium). |
+| **Perbaiki PDF Rusak** | Bersihkan objek tidak terpakai/rusak dan bangun ulang tabel XRef ke PDF 1.7 (dengan fallback rekonstruksi via PDFium). |
 
 #### Pipeline Otomatis (1 Alat)
 | Alat | Fungsi |
@@ -199,7 +199,7 @@ Unduh dan pasang Rust dari [https://rustup.rs](https://rustup.rs) (Windows 64-bi
 ### 2. Clone & Jalankan Mode Pengembangan
 ```bash
 git clone https://github.com/<username>/<repo>.git
-cd replica-pdf
+cd RustPDF
 cargo run
 ```
 
@@ -230,7 +230,7 @@ cargo test
 ## Struktur Proyek
 
 ```text
-replica-pdf/
+RustPDF/
 ├── Cargo.toml                  # Metadata proyek, dependensi, & profil build release
 ├── build.rs                    # Menyematkan ikon aplikasi ke binary Windows (winres)
 ├── ocr_engine.ps1              # Skrip OCR offline via Windows.Media.Ocr (disematkan saat compile)
@@ -251,7 +251,7 @@ replica-pdf/
 │   ├── security.rs             # Enkripsi PDF Standard Security Handler (RC4-128, ISO 32000-1)
 │   ├── printing.rs             # Cetak native Windows melalui dialog PrintDlgW + GDI
 │   ├── toolkit.rs              # Utilitas inti (merge, rotate, extract, watermark, images, dsb.)
-│   ├── stirling_tools.rs       # Engine 22 alat PDF ala Stirling-PDF (murni Rust + PDFium)
+│   ├── stirling_tools.rs       # Engine 22 alat pengolahan PDF (murni Rust + PDFium)
 │   ├── stirling_ui.rs          # Antarmuka katalog, pencarian, dan form Tool Suite
 │   └── pipeline.rs             # Engine workflow batch berantai & preset otomatis
 ├── installer/
@@ -300,7 +300,7 @@ Lokasi file konfigurasi persisten (Windows):
 
 ## Catatan & Batasan Saat Ini
 
-- **Enkripsi RC4-128**: Fitur *Protect PDF* menggunakan *Standard Security Handler* V=2 / R=3 **RC4 128-bit** (ISO 32000-1 §7.6.3, kompatibel dengan Adobe Acrobat 5+ dan pembaca PDF modern seperti Chrome, Edge, Foxit, dan PDFium) lengkap dengan izin *Print*, *Modify*, *Copy*, dan *Annotate*. Belum menggunakan AES-256.
+- **Enkripsi RC4-128**: Fitur *Protect PDF* menggunakan *Standard Security Handler* V=2 / R=3 **RC4 128-bit** (ISO 32000-1 §7.6.3, kompatibel dengan pembaca PDF modern seperti Chrome, Edge, Foxit, dan PDFium) lengkap dengan izin *Print*, *Modify*, *Copy*, dan *Annotate*. Belum menggunakan AES-256.
 - **Fitur Spesifik Windows**: Pencetakan native (`PrintDlgW`/GDI), OCR bawaan (`Windows.Media.Ocr`), dan skrip `register_as_default.bat` saat ini khusus untuk Windows.
 - **Ketergantungan `pdfium.dll`**: Tanpa `pdfium.dll` di sebelah executable, operasi berbasis `lopdf` tetap berjalan, tetapi rendering halaman dan beberapa fitur konversi/optimasi tidak tersedia.
 - **Catatan Upload GitHub**: Sebelum mempublikasikan repository, pastikan folder `target/` tidak ikut ter-commit (gunakan `.gitignore`). File `installer/output/RustPDF-Setup-0.2.0.exe` (~6.8 MB) sudah disiapkan agar dapat langsung diunduh dari GitHub (atau bisa dipindahkan ke **GitHub Releases** jika ingin ukuran git repository tetap kecil).
@@ -319,6 +319,6 @@ Kontribusi, laporan bug, dan saran fitur sangat terbuka:
 
 ## Lisensi
 
-Proyek ini dirilis di bawah lisensi **MIT** (sesuai `Cargo.toml`).
+Proyek ini dirilis di bawah lisensi **MIT**.
 
 Komponen pihak ketiga `pdfium.dll` merupakan bagian dari proyek [PDFium](https://pdfium.googlesource.com/pdfium/) dan tunduk pada lisensinya masing-masing.
