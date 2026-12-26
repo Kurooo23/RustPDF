@@ -10,14 +10,17 @@
   <p>
     <img src="https://img.shields.io/badge/version-0.2.0-red" alt="Version 0.2.0" />
     <img src="https://img.shields.io/badge/language-Rust_2021-orange" alt="Rust 2021" />
-    <img src="https://img.shields.io/badge/platform-Windows_x64-blue" alt="Windows x64" />
+    <img src="https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-blue" alt="Windows | macOS | Linux" />
     <img src="https://img.shields.io/badge/offline-100%25-brightgreen" alt="100% Offline" />
     <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="License MIT" />
   </p>
 
   <p>
+    <a href="https://github.com/Kurooo23/RustPDF/releases/latest">
+      <img src="https://img.shields.io/badge/Download-Windows_%7C_macOS_%7C_Linux-e11e26?style=for-the-badge" alt="Download RustPDF" />
+    </a>
     <a href="installer/output/RustPDF-Setup-0.2.0.exe">
-      <img src="https://img.shields.io/badge/Download_Installer-Windows_x64_(v0.2.0_~6.8_MB)-e11e26?style=for-the-badge&logo=windows" alt="Download RustPDF Setup v0.2.0" />
+      <img src="https://img.shields.io/badge/Direct_Windows_Setup-v0.2.0_(~6.8_MB)-0078D4?style=for-the-badge&logo=windows" alt="Download RustPDF Setup Windows" />
     </a>
   </p>
 </div>
@@ -152,40 +155,38 @@ Preset bawaan yang tersedia:
 
 ## Instalasi & Cara Menggunakan
 
+### Download Cepat (Semua OS)
+Semua paket rilis tersedia di halaman **[GitHub Releases](https://github.com/Kurooo23/RustPDF/releases/latest)**:
+
+| Sistem Operasi | File Unduhan | Cara Pasang |
+|---|---|---|
+| **Windows x64** | `RustPDF-Setup-<versi>-windows-x64.exe` (atau langsung [`RustPDF-Setup-0.2.0.exe`](installer/output/RustPDF-Setup-0.2.0.exe)) | Klik dua kali, ikuti wizard instalasi |
+| **Windows x64 (Portable)** | `RustPDF-<versi>-windows-x64-portable.zip` | Ekstrak lalu jalankan `rustpdf.exe` |
+| **macOS (Apple Silicon / M1–M4)** | `RustPDF-<versi>-macos-arm64.dmg` (atau `.tar.gz`) | Buka `.dmg`, seret `RustPDF.app` ke folder *Applications* |
+| **macOS (Intel x64)** | `RustPDF-<versi>-macos-x64.dmg` (atau `.tar.gz`) | Buka `.dmg`, seret `RustPDF.app` ke folder *Applications* |
+| **Linux (Ubuntu / Debian / Mint)** | `rustpdf_<versi>_amd64.deb` | Klik dua kali atau jalankan `sudo apt install ./rustpdf_<versi>_amd64.deb` |
+| **Linux (Distro Lain / Portable)** | `RustPDF-<versi>-linux-x64.tar.gz` | Ekstrak lalu jalankan `./install.sh` |
+
 ### Prasyarat Runtime
-- **OS**: Windows 10/11 64-bit (target utama).
-- **`pdfium.dll`**: Harus berada di folder yang sama dengan `rustpdf.exe` (atau terpasang di library path sistem) agar fitur rendering fidelitas tinggi, bookmark, seleksi teks, pencarian, cetak, OCR, grayscale, N-up, kompresi raster, dan fallback perbaikan PDF berfungsi penuh.
+- **`pdfium.dll` / `libpdfium.dylib` / `libpdfium.so`**: Sudah disertakan otomatis di dalam setiap installer dan paket portable. Jika build manual dari source, letakkan library PDFium di folder yang sama dengan executable agar fitur rendering fidelitas tinggi, bookmark, seleksi teks, pencarian, cetak, OCR, grayscale, N-up, kompresi raster, dan fallback perbaikan PDF berfungsi penuh.
 
-### Opsi 1: Installer Windows (Direkomendasikan)
-Unduh langsung file installer terbaru:
-- **[`RustPDF-Setup-0.2.0.exe`](installer/output/RustPDF-Setup-0.2.0.exe)** (~6.8 MB, Windows 64-bit, sudah termasuk `rustpdf.exe` + `pdfium.dll`)
+### Catatan Keamanan Pertama Kali Buka
+- **Windows SmartScreen**: Karena installer belum menggunakan sertifikat *code-signing* komersial, jika muncul peringatan *"Windows protected your PC"*, klik **More info** -> **Run anyway**.
+- **macOS Gatekeeper**: Jika muncul peringatan aplikasi dari developer belum terverifikasi, klik kanan `RustPDF.app` -> **Open** (atau izinkan lewat *System Settings -> Privacy & Security -> Open Anyway*).
 
-Langkah instalasi:
-1. Klik tautan di atas, lalu klik **Download raw file** di halaman GitHub (atau ambil dari halaman **Releases** repository jika tersedia).
-2. Jalankan `RustPDF-Setup-0.2.0.exe` (mendukung instalasi per-user tanpa hak Administrator maupun all-users).
-3. *(Opsional)* Centang **Create a desktop icon** dan **Register RustPDF for .pdf files** agar RustPDF muncul di menu **Open with** dan **Default Apps** Windows.
-4. Selesai! Jalankan **RustPDF** dari Start Menu atau shortcut Desktop.
-
-Verifikasi integritas file (opsional, PowerShell):
+### Verifikasi Integritas File (Opsional)
+Pada Windows PowerShell untuk installer `v0.2.0`:
 ```powershell
 Get-FileHash .\RustPDF-Setup-0.2.0.exe -Algorithm SHA256
 # Expected: B4BFDA6AB695F9DE67DAB625CD7AE1D16B9872E6A5709CE27D4802C78E30C558
 ```
+Setiap rilis di GitHub Releases juga menyertakan file `SHA256SUMS.txt`.
 
-> **Catatan Windows SmartScreen:** Karena installer ini belum ditandatangani dengan sertifikat *code-signing* komersial, Windows mungkin menampilkan peringatan *"Windows protected your PC"*. Klik **More info** -> **Run anyway** untuk melanjutkan instalasi, atau build langsung dari source di bawah ini.
-
-### Opsi 2: Versi Portable
-1. Pastikan file berikut berada dalam satu folder:
-   - `rustpdf.exe`
-   - `pdfium.dll`
-2. Jalankan `rustpdf.exe`.
-3. *(Opsional)* Jalankan `dist/register_as_default.bat` untuk mendaftarkan RustPDF ke menu **Open with** / **Default Apps** Windows (khusus *Current User*, tidak memerlukan Admin).
-
-### Opsi 3: Jalankan via Command Line
-Anda dapat langsung membuka file PDF dari terminal atau asosiasi file Windows:
+### Menjalankan via Command Line
 ```powershell
 rustpdf.exe "C:\path\ke\dokumen.pdf"
 ```
+(Di macOS/Linux: `rustpdf /path/ke/dokumen.pdf`)
 
 ---
 
@@ -198,7 +199,7 @@ Unduh dan pasang Rust dari [https://rustup.rs](https://rustup.rs) (Windows 64-bi
 
 ### 2. Clone & Jalankan Mode Pengembangan
 ```bash
-git clone https://github.com/<username>/<repo>.git
+git clone https://github.com/Kurooo23/RustPDF.git
 cd RustPDF
 cargo run
 ```
