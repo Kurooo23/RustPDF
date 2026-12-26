@@ -1,0 +1,25 @@
+# Rust build output
+/target/
+**/*.rs.bak
+*.bak
+*.pdb
+
+# Installer & archive outputs (keep only the latest v0.2.0 installer linked in README)
+/installer/output/*
+!/installer/output/RustPDF-Setup-0.2.0.exe
+/rustpdf-v0.1.0-windows-x64.zip
+
+# Python cache (make_icon.py)
+__pycache__/
+*.py[cod]
+
+# Temp / logs
+*.log
+*.tmp
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
