@@ -2,14 +2,20 @@ name: Release (Windows, macOS, Linux)
 
 on:
   push:
+    branches:
+      - "main"
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Version label for manual test build (e.g. 0.2.1)"
+        description: "Version label for manual test build (e.g. 0.2.2)"
         required: false
-        default: "0.2.1"
+        default: "0.2.2"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -27,25 +33,16 @@ jobs:
             platform: windows
             arch: x64
             target: x86_64-pc-windows-msvc
-            pdfium_arch: x64
-          - label: macOS Apple Silicon (ARM64)
+          - label: macOS (ARM64 & Intel x64)
             os: macos-latest
             platform: macos
-            arch: arm64
-            target: aarch64-apple-darwin
-            pdfium_arch: arm64
-          - label: macOS Intel (x64)
-            os: macos-latest
-            platform: macos
-            arch: x64
-            target: x86_64-apple-darwin
-            pdfium_arch: x64
+            arch: universal
+            target: aarch64-apple-darwin,x86_64-apple-darwin
           - label: Linux x64
             os: ubuntu-latest
             platform: linux
             arch: x64
             target: x86_64-unknown-linux-gnu
-            pdfium_arch: x64
 
     steps:
       - name: Checkout repository
@@ -88,10 +85,18 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.target }}
+          shared-key: ${{ matrix.platform }}-${{ matrix.arch }}
 
-      - name: Build release binary
+      - name: Build release binary (Windows / Linux)
+        if: matrix.platform != 'macos'
         run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Build release binaries (macOS ARM64 & Intel x64)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
 
       - name: Package Windows (Installer + Portable ZIP)
         if: matrix.platform == 'windows'
@@ -131,39 +136,43 @@ jobs:
           & $iscc "/DMyAppVersion=$version" "installer\RustPDF.iss"
           Copy-Item "installer/output/RustPDF-Setup-$version.exe" "release-assets/RustPDF-Setup-$version-windows-x64.exe" -Force
 
-      - name: Package macOS (DMG App Bundle + tar.gz)
+      - name: Package macOS (DMG App Bundle + tar.gz for ARM64 & Intel x64)
         if: matrix.platform == 'macos'
         shell: bash
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
-          ARCH="${{ matrix.arch }}"
-          PDFIUM_ARCH="${{ matrix.pdfium_arch }}"
-          BIN_PATH="target/${{ matrix.target }}/release/rustpdf"
-          mkdir -p release-assets staging/pdfium
+          mkdir -p release-assets
 
-          # Download matching PDFium dylib for macOS arch
-          curl -sSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-${PDFIUM_ARCH}.tgz" -o pdfium.tgz
-          tar -xzf pdfium.tgz -C staging/pdfium
-          rm pdfium.tgz
+          for ENTRY in "arm64:aarch64-apple-darwin" "x64:x86_64-apple-darwin"; do
+            ARCH="${ENTRY%%:*}"
+            TARGET="${ENTRY##*:}"
+            BIN_PATH="target/${TARGET}/release/rustpdf"
+            STAGE="staging/${ARCH}"
+            mkdir -p "${STAGE}/pdfium"
 
-          # Portable tar.gz
-          PORTABLE="staging/RustPDF-${VERSION}-macos-${ARCH}"
-          mkdir -p "${PORTABLE}"
-          cp "${BIN_PATH}" "${PORTABLE}/rustpdf"
-          cp staging/pdfium/lib/libpdfium.dylib "${PORTABLE}/libpdfium.dylib"
-          chmod +x "${PORTABLE}/rustpdf"
-          cp README.md LICENSE "${PORTABLE}/"
-          tar -czf "release-assets/RustPDF-${VERSION}-macos-${ARCH}.tar.gz" -C staging "RustPDF-${VERSION}-macos-${ARCH}"
+            # Download matching PDFium dylib for macOS arch
+            curl -sSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-${ARCH}.tgz" -o "${STAGE}/pdfium.tgz"
+            tar -xzf "${STAGE}/pdfium.tgz" -C "${STAGE}/pdfium"
+            rm "${STAGE}/pdfium.tgz"
 
-          # .app bundle + DMG
-          APP="staging/dmg/RustPDF.app"
-          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
-          cp "${BIN_PATH}" "${APP}/Contents/MacOS/rustpdf"
-          cp staging/pdfium/lib/libpdfium.dylib "${APP}/Contents/MacOS/libpdfium.dylib"
-          chmod +x "${APP}/Contents/MacOS/rustpdf"
-          cp assets/app_icon.png "${APP}/Contents/Resources/app_icon.png"
+            # Portable tar.gz
+            PORTABLE="${STAGE}/RustPDF-${VERSION}-macos-${ARCH}"
+            mkdir -p "${PORTABLE}"
+            cp "${BIN_PATH}" "${PORTABLE}/rustpdf"
+            cp "${STAGE}/pdfium/lib/libpdfium.dylib" "${PORTABLE}/libpdfium.dylib"
+            chmod +x "${PORTABLE}/rustpdf"
+            cp README.md LICENSE "${PORTABLE}/"
+            tar -czf "release-assets/RustPDF-${VERSION}-macos-${ARCH}.tar.gz" -C "${STAGE}" "RustPDF-${VERSION}-macos-${ARCH}"
 
-          cat > "${APP}/Contents/Info.plist" <<EOF
+            # .app bundle + DMG
+            APP="${STAGE}/dmg/RustPDF.app"
+            mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+            cp "${BIN_PATH}" "${APP}/Contents/MacOS/rustpdf"
+            cp "${STAGE}/pdfium/lib/libpdfium.dylib" "${APP}/Contents/MacOS/libpdfium.dylib"
+            chmod +x "${APP}/Contents/MacOS/rustpdf"
+            cp assets/app_icon.png "${APP}/Contents/Resources/app_icon.png"
+
+            cat > "${APP}/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -188,9 +197,10 @@ jobs:
           </plist>
           EOF
 
-          ln -s /Applications staging/dmg/Applications
-          hdiutil create -volname "RustPDF ${VERSION}" -srcfolder staging/dmg -ov -format UDZO \
-            "release-assets/RustPDF-${VERSION}-macos-${ARCH}.dmg"
+            ln -s /Applications "${STAGE}/dmg/Applications"
+            hdiutil create -volname "RustPDF ${VERSION}" -srcfolder "${STAGE}/dmg" -ov -format UDZO \
+              "release-assets/RustPDF-${VERSION}-macos-${ARCH}.dmg"
+          done
 
       - name: Package Linux (.deb Installer + tar.gz)
         if: matrix.platform == 'linux'
@@ -295,10 +305,27 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/')"
+          fi
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Publishing release ${TAG} at ${GITHUB_SHA}"
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -309,8 +336,11 @@ jobs:
         working-directory: release-assets
         run: sha256sum * > SHA256SUMS.txt
 
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: RustPDF ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: release-assets/*

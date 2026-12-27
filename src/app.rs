@@ -20,6 +20,215 @@ pub enum LeftNavTab {
     Bookmarks,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolBadgeIcon {
+    Edit,
+    Note,
+    Sign,
+    Organize,
+    Combine,
+    Export,
+    Create,
+    Redact,
+    Protect,
+    Watermark,
+    Compress,
+    Ocr,
+    Stats,
+    Suite,
+}
+
+fn draw_tool_badge_icon(painter: &egui::Painter, rect: Rect, icon: ToolBadgeIcon) {
+    let c = rect.center();
+    let w = Color32::WHITE;
+    let stroke = Stroke::new(1.5_f32, w);
+    let thin = Stroke::new(1.2_f32, w);
+    let pt = |dx: f32, dy: f32| Pos2::new(c.x + dx, c.y + dy);
+
+    match icon {
+        ToolBadgeIcon::Edit => {
+            // Diagonal pencil body + tip
+            painter.line_segment([pt(-2.8, 3.2), pt(3.2, -2.8)], Stroke::new(2.6_f32, w));
+            painter.line_segment([pt(3.8, -3.4), pt(4.8, -4.4)], Stroke::new(2.6_f32, w));
+            painter.add(egui::Shape::convex_polygon(
+                vec![pt(-5.2, 5.2), pt(-4.2, 2.2), pt(-2.2, 4.2)],
+                w,
+                Stroke::NONE,
+            ));
+        }
+        ToolBadgeIcon::Note => {
+            let box_r = Rect::from_center_size(c, Vec2::new(9.5, 11.0));
+            painter.rect_stroke(box_r, Rounding::same(1.5), thin);
+            painter.line_segment([pt(-2.8, -2.5), pt(2.8, -2.5)], thin);
+            painter.line_segment([pt(-2.8, 0.2), pt(2.8, 0.2)], thin);
+            painter.line_segment([pt(-2.8, 2.9), pt(1.0, 2.9)], thin);
+        }
+        ToolBadgeIcon::Sign => {
+            // Signature curve + baseline
+            let pts = vec![
+                pt(-5.2, 2.2),
+                pt(-3.0, -3.5),
+                pt(-0.8, 1.8),
+                pt(1.6, -2.2),
+                pt(3.4, 1.4),
+                pt(5.2, -0.6),
+            ];
+            painter.add(egui::Shape::line(pts, Stroke::new(1.4_f32, w)));
+            painter.line_segment([pt(-5.5, 4.6), pt(5.5, 4.6)], thin);
+        }
+        ToolBadgeIcon::Organize => {
+            for (ox, oy) in [(-3.0, -3.0), (3.0, -3.0), (-3.0, 3.0), (3.0, 3.0)] {
+                let r = Rect::from_center_size(pt(ox, oy), Vec2::new(4.2, 4.2));
+                painter.rect_filled(r, Rounding::same(0.8), w);
+            }
+        }
+        ToolBadgeIcon::Combine => {
+            let back = Rect::from_center_size(pt(-2.0, -1.8), Vec2::new(7.0, 8.2));
+            let front = Rect::from_center_size(pt(2.0, 1.8), Vec2::new(7.0, 8.2));
+            painter.rect_stroke(back, Rounding::same(1.0), thin);
+            painter.rect_filled(front, Rounding::same(1.0), w);
+        }
+        ToolBadgeIcon::Export => {
+            // Upward arrow + open tray
+            painter.line_segment([pt(0.0, 1.8), pt(0.0, -4.6)], stroke);
+            painter.line_segment([pt(-2.8, -1.8), pt(0.0, -4.6)], stroke);
+            painter.line_segment([pt(2.8, -1.8), pt(0.0, -4.6)], stroke);
+            painter.line_segment([pt(-5.0, 1.8), pt(-5.0, 4.8)], stroke);
+            painter.line_segment([pt(-5.0, 4.8), pt(5.0, 4.8)], stroke);
+            painter.line_segment([pt(5.0, 4.8), pt(5.0, 1.8)], stroke);
+        }
+        ToolBadgeIcon::Create => {
+            let page = Rect::from_center_size(c, Vec2::new(9.5, 11.2));
+            painter.rect_stroke(page, Rounding::same(1.4), thin);
+            painter.line_segment([pt(-2.6, 0.0), pt(2.6, 0.0)], stroke);
+            painter.line_segment([pt(0.0, -2.6), pt(0.0, 2.6)], stroke);
+        }
+        ToolBadgeIcon::Redact => {
+            let frame = Rect::from_center_size(c, Vec2::new(11.0, 9.0));
+            painter.rect_stroke(frame, Rounding::same(1.2), thin);
+            let bar = Rect::from_center_size(c, Vec2::new(11.0, 4.0));
+            painter.rect_filled(bar, Rounding::same(0.5), w);
+        }
+        ToolBadgeIcon::Protect => {
+            let shield = vec![
+                pt(0.0, -5.6),
+                pt(4.8, -3.8),
+                pt(4.4, 1.0),
+                pt(0.0, 5.6),
+                pt(-4.4, 1.0),
+                pt(-4.8, -3.8),
+            ];
+            painter.add(egui::Shape::closed_line(shield, stroke));
+            painter.line_segment([pt(-1.8, 0.2), pt(-0.3, 1.7)], thin);
+            painter.line_segment([pt(-0.3, 1.7), pt(2.2, -1.3)], thin);
+        }
+        ToolBadgeIcon::Watermark => {
+            painter.circle_filled(pt(0.0, 1.8), 3.4, w);
+            painter.add(egui::Shape::convex_polygon(
+                vec![pt(0.0, -5.5), pt(-3.2, 0.8), pt(3.2, 0.8)],
+                w,
+                Stroke::NONE,
+            ));
+        }
+        ToolBadgeIcon::Compress => {
+            // Center bar + inward arrows from top & bottom
+            painter.line_segment([pt(-5.0, 0.0), pt(5.0, 0.0)], thin);
+            painter.line_segment([pt(0.0, -5.6), pt(0.0, -1.8)], thin);
+            painter.line_segment([pt(-2.2, -3.4), pt(0.0, -1.6)], thin);
+            painter.line_segment([pt(2.2, -3.4), pt(0.0, -1.6)], thin);
+            painter.line_segment([pt(0.0, 5.6), pt(0.0, 1.8)], thin);
+            painter.line_segment([pt(-2.2, 3.4), pt(0.0, 1.6)], thin);
+            painter.line_segment([pt(2.2, 3.4), pt(0.0, 1.6)], thin);
+        }
+        ToolBadgeIcon::Ocr => {
+            painter.circle_stroke(pt(-1.4, -1.4), 3.6, stroke);
+            painter.line_segment([pt(1.3, 1.3), pt(4.8, 4.8)], Stroke::new(1.8_f32, w));
+        }
+        ToolBadgeIcon::Stats => {
+            painter.rect_filled(Rect::from_min_max(pt(-4.8, 0.5), pt(-2.2, 5.0)), Rounding::same(0.5), w);
+            painter.rect_filled(Rect::from_min_max(pt(-1.3, -5.0), pt(1.3, 5.0)), Rounding::same(0.5), w);
+            painter.rect_filled(Rect::from_min_max(pt(2.2, -1.8), pt(4.8, 5.0)), Rounding::same(0.5), w);
+        }
+        ToolBadgeIcon::Suite => {
+            let body = Rect::from_min_max(pt(-5.5, -2.5), pt(5.5, 4.8));
+            painter.rect_stroke(body, Rounding::same(1.3), thin);
+            let handle = Rect::from_min_max(pt(-2.4, -5.0), pt(2.4, -2.5));
+            painter.rect_stroke(handle, Rounding::same(0.8), thin);
+            painter.line_segment([pt(-5.2, 0.6), pt(5.2, 0.6)], thin);
+            painter.rect_filled(Rect::from_center_size(pt(0.0, 0.6), Vec2::new(2.2, 2.2)), Rounding::same(0.4), w);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RailIcon {
+    ZoomIn,
+    ZoomOut,
+    FitWidth,
+    FitPage,
+}
+
+fn rail_icon_button(ui: &mut egui::Ui, icon: RailIcon, tooltip: &str) -> bool {
+    let size = Vec2::new(30.0, 22.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let visuals = ui.style().interact(&resp);
+    let fill = if resp.is_pointer_button_down_on() {
+        Color32::from_rgb(70, 70, 70)
+    } else if resp.hovered() {
+        Color32::from_rgb(58, 58, 58)
+    } else {
+        Color32::from_rgb(40, 40, 40)
+    };
+    ui.painter().rect_filled(rect, Rounding::same(4.0), fill);
+    if resp.hovered() {
+        ui.painter()
+            .rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, Color32::from_rgb(95, 95, 95)));
+    }
+
+    let c = rect.center();
+    let fg = if resp.hovered() {
+        Color32::WHITE
+    } else {
+        visuals.fg_stroke.color
+    };
+    let s = Stroke::new(1.6_f32, fg);
+    let thin = Stroke::new(1.3_f32, fg);
+    let pt = |dx: f32, dy: f32| Pos2::new(c.x + dx, c.y + dy);
+
+    match icon {
+        RailIcon::ZoomIn => {
+            ui.painter().line_segment([pt(-4.5, 0.0), pt(4.5, 0.0)], s);
+            ui.painter().line_segment([pt(0.0, -4.5), pt(0.0, 4.5)], s);
+        }
+        RailIcon::ZoomOut => {
+            ui.painter().line_segment([pt(-4.5, 0.0), pt(4.5, 0.0)], s);
+        }
+        RailIcon::FitWidth => {
+            ui.painter().line_segment([pt(-6.0, -4.2), pt(-6.0, 4.2)], thin);
+            ui.painter().line_segment([pt(6.0, -4.2), pt(6.0, 4.2)], thin);
+            ui.painter().line_segment([pt(-3.8, 0.0), pt(3.8, 0.0)], thin);
+            ui.painter().line_segment([pt(-1.8, -2.1), pt(-4.0, 0.0)], thin);
+            ui.painter().line_segment([pt(-1.8, 2.1), pt(-4.0, 0.0)], thin);
+            ui.painter().line_segment([pt(1.8, -2.1), pt(4.0, 0.0)], thin);
+            ui.painter().line_segment([pt(1.8, 2.1), pt(4.0, 0.0)], thin);
+        }
+        RailIcon::FitPage => {
+            // 4 corner brackets framing a small page rect
+            ui.painter().line_segment([pt(-5.5, -2.2), pt(-5.5, -4.8)], thin);
+            ui.painter().line_segment([pt(-5.5, -4.8), pt(-2.8, -4.8)], thin);
+            ui.painter().line_segment([pt(5.5, -2.2), pt(5.5, -4.8)], thin);
+            ui.painter().line_segment([pt(5.5, -4.8), pt(2.8, -4.8)], thin);
+            ui.painter().line_segment([pt(-5.5, 2.2), pt(-5.5, 4.8)], thin);
+            ui.painter().line_segment([pt(-5.5, 4.8), pt(-2.8, 4.8)], thin);
+            ui.painter().line_segment([pt(5.5, 2.2), pt(5.5, 4.8)], thin);
+            ui.painter().line_segment([pt(5.5, 4.8), pt(2.8, 4.8)], thin);
+            ui.painter().rect_stroke(Rect::from_center_size(c, Vec2::new(4.4, 5.2)), Rounding::same(0.6), thin);
+        }
+    }
+
+    resp.on_hover_text(tooltip).clicked()
+}
+
 pub struct RustPdfApp {
     pub config: AppConfig,
     pub loaded_doc: Option<LoadedDocument>,
@@ -2004,7 +2213,7 @@ impl eframe::App for RustPdfApp {
                             ui.spacing_mut().item_spacing = Vec2::new(0.0, 4.0);
 
                             let tool_item = |ui: &mut egui::Ui,
-                                             icon: &str,
+                                             icon: ToolBadgeIcon,
                                              title: &str,
                                              badge_color: Color32,
                                              active: bool|
@@ -2035,13 +2244,7 @@ impl eframe::App for RustPdfApp {
                                 );
                                 ui.painter()
                                     .rect_filled(icon_rect, Rounding::same(4.0), badge_color);
-                                ui.painter().text(
-                                    icon_rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    icon,
-                                    egui::FontId::proportional(11.0),
-                                    Color32::WHITE,
-                                );
+                                draw_tool_badge_icon(ui.painter(), icon_rect, icon);
 
                                 ui.painter().text(
                                     Pos2::new(btn_rect.min.x + 36.0, btn_rect.center().y),
@@ -2061,7 +2264,7 @@ impl eframe::App for RustPdfApp {
                             // 1. Edit & Annotate PDF (In-place)
                             if tool_item(
                                 ui,
-                                "✏️",
+                                ToolBadgeIcon::Edit,
                                 "Edit & Annotate PDF",
                                 Color32::from_rgb(233, 30, 99),
                                 self.active_tool == AnnotationTool::Highlight,
@@ -2074,7 +2277,7 @@ impl eframe::App for RustPdfApp {
                             // 2. Add Text / Sticky Note (In-place)
                             if tool_item(
                                 ui,
-                                "📝",
+                                ToolBadgeIcon::Note,
                                 "Add Text Note",
                                 Color32::from_rgb(255, 152, 0),
                                 self.active_tool == AnnotationTool::TextNote,
@@ -2087,7 +2290,7 @@ impl eframe::App for RustPdfApp {
                             // 3. E-Sign / Draw Signature (In-place)
                             if tool_item(
                                 ui,
-                                "✍️",
+                                ToolBadgeIcon::Sign,
                                 "Fill & Sign",
                                 Color32::from_rgb(103, 58, 183),
                                 self.active_tool == AnnotationTool::Pen,
@@ -2102,7 +2305,7 @@ impl eframe::App for RustPdfApp {
                             // 4. Organize Pages (In-place)
                             if tool_item(
                                 ui,
-                                "🗂️",
+                                ToolBadgeIcon::Organize,
                                 "Organize pages",
                                 Color32::from_rgb(76, 175, 80),
                                 self.view_mode == ViewMode::PageOrganizerGrid,
@@ -2112,7 +2315,7 @@ impl eframe::App for RustPdfApp {
                             // 5. Combine files
                             if tool_item(
                                 ui,
-                                "📑",
+                                ToolBadgeIcon::Combine,
                                 "Combine files",
                                 Color32::from_rgb(33, 150, 243),
                                 self.active_modal == AppModal::CombineFiles,
@@ -2122,7 +2325,7 @@ impl eframe::App for RustPdfApp {
                             // 6. Export a PDF
                             if tool_item(
                                 ui,
-                                "📤",
+                                ToolBadgeIcon::Export,
                                 "Export a PDF",
                                 Color32::from_rgb(0, 188, 212),
                                 self.active_modal == AppModal::ExportPdf,
@@ -2132,7 +2335,7 @@ impl eframe::App for RustPdfApp {
                             // 7. Create a PDF from Images
                             if tool_item(
                                 ui,
-                                "📄",
+                                ToolBadgeIcon::Create,
                                 "Create a PDF",
                                 Color32::from_rgb(255, 87, 34),
                                 self.active_modal == AppModal::CreatePdf,
@@ -2142,7 +2345,7 @@ impl eframe::App for RustPdfApp {
                             // 8. Redact a PDF (True permanent redaction)
                             if tool_item(
                                 ui,
-                                "⬛",
+                                ToolBadgeIcon::Redact,
                                 "Redact a PDF",
                                 Color32::from_rgb(194, 24, 91),
                                 self.active_tool == AnnotationTool::Redact,
@@ -2155,7 +2358,7 @@ impl eframe::App for RustPdfApp {
                             // 9. Protect a PDF (Real encryption)
                             if tool_item(
                                 ui,
-                                "🛡️",
+                                ToolBadgeIcon::Protect,
                                 "Protect a PDF",
                                 Color32::from_rgb(0, 150, 136),
                                 self.active_modal == AppModal::ProtectPdf,
@@ -2165,7 +2368,7 @@ impl eframe::App for RustPdfApp {
                             // 10. Watermark PDF
                             if tool_item(
                                 ui,
-                                "💧",
+                                ToolBadgeIcon::Watermark,
                                 "Add Watermark",
                                 Color32::from_rgb(3, 169, 244),
                                 self.watermark_modal_open,
@@ -2175,7 +2378,7 @@ impl eframe::App for RustPdfApp {
                             // 11. Compress a PDF
                             if tool_item(
                                 ui,
-                                "🗜️",
+                                ToolBadgeIcon::Compress,
                                 "Compress a PDF",
                                 Color32::from_rgb(245, 124, 0),
                                 self.active_modal == AppModal::CompressPdf,
@@ -2185,7 +2388,7 @@ impl eframe::App for RustPdfApp {
                             // 12. Scan & OCR (On-demand Windows OCR)
                             if tool_item(
                                 ui,
-                                "🔍",
+                                ToolBadgeIcon::Ocr,
                                 "Scan & OCR Page",
                                 Color32::from_rgb(56, 142, 60),
                                 false,
@@ -2208,7 +2411,7 @@ impl eframe::App for RustPdfApp {
                             // 13. Document Summary & Word Count
                             if tool_item(
                                 ui,
-                                "📊",
+                                ToolBadgeIcon::Stats,
                                 "Document Stats",
                                 Color32::from_rgb(156, 39, 176),
                                 self.active_modal == AppModal::Summary,
@@ -2218,7 +2421,7 @@ impl eframe::App for RustPdfApp {
                             // 14. Full Stirling-Class Native PDF Suite (20+ Tools & Batch Pipeline)
                             if tool_item(
                                 ui,
-                                "🧰",
+                                ToolBadgeIcon::Suite,
                                 "Stirling Suite (20+)",
                                 Color32::from_rgb(13, 110, 253),
                                 self.view_mode == ViewMode::ToolSuite,
@@ -2333,7 +2536,7 @@ impl eframe::App for RustPdfApp {
                     }
 
                     // Anchor page & zoom HUD to bottom
-                    let avail = ui.available_height() - 210.0;
+                    let avail = ui.available_height() - 220.0;
                     if avail > 0.0 {
                         ui.add_space(avail);
                     }
@@ -2382,11 +2585,7 @@ impl eframe::App for RustPdfApp {
                         ui.add_space(4.0);
 
                         // Zoom controls: +, %, -, 1:1, Fit Width, Fit Page
-                        if ui
-                            .small_button("＋")
-                            .on_hover_text("Perbesar Zoom (Ctrl++)")
-                            .clicked()
-                        {
+                        if rail_icon_button(ui, RailIcon::ZoomIn, "Perbesar Zoom (Ctrl++)") {
                             self.zoom = (self.zoom + 0.15).clamp(0.25, 4.0);
                         }
                         ui.label(
@@ -2394,11 +2593,7 @@ impl eframe::App for RustPdfApp {
                                 .size(9.5)
                                 .color(Color32::from_rgb(200, 200, 200)),
                         );
-                        if ui
-                            .small_button("－")
-                            .on_hover_text("Perkecil Zoom (Ctrl+-)")
-                            .clicked()
-                        {
+                        if rail_icon_button(ui, RailIcon::ZoomOut, "Perkecil Zoom (Ctrl+-)") {
                             self.zoom = (self.zoom - 0.15).clamp(0.25, 4.0);
                         }
                         if ui
@@ -2408,19 +2603,19 @@ impl eframe::App for RustPdfApp {
                         {
                             self.zoom = 1.0;
                         }
-                        if ui
-                            .small_button("⤢")
-                            .on_hover_text("Paskan Lebar Layar (Fit Width)")
-                            .clicked()
-                        {
+                        if rail_icon_button(
+                            ui,
+                            RailIcon::FitWidth,
+                            "Paskan Lebar Layar (Fit Width)",
+                        ) {
                             let avail_w = (self.last_viewport_size.x - 110.0).max(300.0);
                             self.zoom = (avail_w / 650.0).clamp(0.25, 4.0);
                         }
-                        if ui
-                            .small_button("⊡")
-                            .on_hover_text("Paskan Satu Halaman Penuh (Fit Page)")
-                            .clicked()
-                        {
+                        if rail_icon_button(
+                            ui,
+                            RailIcon::FitPage,
+                            "Paskan Satu Halaman Penuh (Fit Page)",
+                        ) {
                             let avail_h = (self.last_viewport_size.y - 40.0).max(300.0);
                             let page_h_at_1x = 650.0 / 0.7071;
                             self.zoom = (avail_h / page_h_at_1x).clamp(0.25, 4.0);

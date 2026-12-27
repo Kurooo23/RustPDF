@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.1-red" alt="Version 0.2.1" />
+    <img src="https://img.shields.io/badge/version-0.2.2-red" alt="Version 0.2.2" />
     <img src="https://img.shields.io/badge/language-Rust_2021-orange" alt="Rust 2021" />
     <img src="https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-blue" alt="Windows | macOS | Linux" />
     <img src="https://img.shields.io/badge/offline-100%25-brightgreen" alt="100% Offline" />
@@ -256,7 +256,7 @@ RustPDF/
 │   ├── stirling_ui.rs          # Antarmuka katalog, pencarian, dan form Tool Suite
 │   └── pipeline.rs             # Engine workflow batch berantai & preset otomatis
 ├── installer/
-│   ├── RustPDF.iss             # Skrip installer Windows (Inno Setup 6, v0.2.1)
+│   ├── RustPDF.iss             # Skrip installer Windows (Inno Setup 6, v0.2.2)
 │   └── output/
 │       └── RustPDF-Setup-0.2.0.exe # Installer Windows siap pakai (~6.8 MB)
 ├── dist/
