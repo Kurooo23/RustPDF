@@ -8,7 +8,12 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.2-red" alt="Version 0.2.2" />
+    <a href="https://github.com/Kurooo23/RustPDF/releases/latest">
+      <img src="https://img.shields.io/github/v/release/Kurooo23/RustPDF?label=version&color=red" alt="Latest Version" />
+    </a>
+    <a href="https://github.com/Kurooo23/RustPDF/commits/main">
+      <img src="https://img.shields.io/github/last-commit/Kurooo23/RustPDF?label=last%20commit&color=informational" alt="Last Commit" />
+    </a>
     <img src="https://img.shields.io/badge/language-Rust_2021-orange" alt="Rust 2021" />
     <img src="https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-blue" alt="Windows | macOS | Linux" />
     <img src="https://img.shields.io/badge/offline-100%25-brightgreen" alt="100% Offline" />
@@ -20,7 +25,7 @@
       <img src="https://img.shields.io/badge/Download-Windows_%7C_macOS_%7C_Linux-e11e26?style=for-the-badge" alt="Download RustPDF" />
     </a>
     <a href="installer/output/RustPDF-Setup-0.2.0.exe">
-      <img src="https://img.shields.io/badge/Direct_Windows_Setup-v0.2.0_(~6.8_MB)-0078D4?style=for-the-badge&logo=windows" alt="Download RustPDF Setup Windows" />
+      <img src="https://img.shields.io/badge/Local_Backup_Setup-v0.2.0_(~6.8_MB)-0078D4?style=for-the-badge&logo=windows" alt="Download RustPDF Setup Windows (v0.2.0 backup)" />
     </a>
   </p>
 </div>
