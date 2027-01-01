@@ -4,7 +4,7 @@
   <h1>RustPDF</h1>
   <p><strong>Pembaca, Editor, dan Toolkit PDF Native yang Ringan, Cepat, dan 100% Offline</strong></p>
   <p>
-    Aplikasi desktop PDF serba ada dengan 22 alat pengolahan dokumen — ditulis murni dengan <strong>Rust</strong>, tanpa Electron, tanpa JVM, tanpa Docker, tanpa LibreOffice/Ghostscript, dan tanpa layanan cloud.
+    Aplikasi desktop PDF serba ada dengan 24 alat pengolahan dokumen — ditulis murni dengan <strong>Rust</strong>, tanpa Electron, tanpa JVM, tanpa Docker, tanpa LibreOffice/Ghostscript, dan tanpa layanan cloud.
   </p>
 
   <p>
@@ -65,6 +65,7 @@ Banyak aplikasi PDF modern membutuhkan ratusan megabyte ruang disk, memakan ratu
 - **Tautan Interaktif (Hyperlinks)**: Mendukung klik tautan eksternal (URL) dan tautan internal antar halaman.
 - **OCR Offline untuk PDF Hasil Scan (Windows & macOS)**: Mengenali teks dari halaman berbasis gambar secara lokal menggunakan `Windows.Media.Ocr` (Windows, via `ocr_engine.ps1` yang disematkan) dan Apple Vision (macOS, via JXA).
 - **Cetak Native (`Ctrl+P`, Windows & macOS)**: Membuka dialog cetak standar OS (`PrintDlgW` + GDI di Windows, `PDFKit`/`AppKit` di macOS).
+- **Command Palette (`Ctrl+K`)**: Cari dan jalankan perintah viewer maupun seluruh 24 alat Tool Suite secara instan dari keyboard.
 - **Drag-and-Drop & Riwayat File**: Seret file PDF langsung ke jendela aplikasi, buka dari argumen CLI, dan akses cepat hingga 12 file terakhir.
 - **Properti Dokumen**: Menampilkan metadata (*Title*, *Author*, *Subject*, *Creator*, *Producer*), jumlah halaman, dan ukuran file.
 
@@ -79,7 +80,7 @@ Semua perubahan disimpan langsung ke dalam struktur PDF saat menekan `Ctrl+S` (S
 - **Organisasi Halaman In-Place**: Putar halaman, ubah urutan, atau hapus halaman langsung di dalam dokumen yang sedang terbuka.
 - **Proteksi & Watermark dari Editor**: Enkripsi dokumen dengan kata sandi serta tambah watermark teks langsung dengan tetap menjaga referensi `/Resources` dan font dokumen.
 
-### 3. Tool Suite (22 Alat Pengolahan PDF)
+### 3. Tool Suite (24 Alat Pengolahan PDF)
 
 Dilengkapi kotak pencarian alat dan filter kategori langsung di dalam aplikasi:
 
@@ -89,7 +90,7 @@ Dilengkapi kotak pencarian alat dan filter kategori langsung di dalam aplikasi:
 | **Gabung PDF (Merge)** | Satukan banyak file PDF menjadi satu dokumen sesuai urutan pilihan. |
 | **Split & Ekstrak Halaman** | Ambil halaman tertentu dengan ekspresi fleksibel (`1-3, 5, 8-end`, `odd`, `even`, `reverse`). |
 | **Pecah Tiap N Halaman** | Pecah satu PDF panjang menjadi banyak file terpisah setiap N halaman ke folder output. |
-| **Hapus & Balik Halaman** | Hapus halaman tertentu, deteksi & buang halaman kosong otomatis, atau balik urutan halaman (N ke 1). |
+| **Hapus & Balik Halaman** | Hapus halaman tertentu, deteksi & buang halaman kosong otomatis, balik urutan halaman (N ke 1), atau sisipkan halaman kosong (A4/Letter/Legal/A5/A3). |
 | **Nomor Halaman & Header** | Tambah nomor halaman (`{n} / {total}` di 6 posisi) serta teks Header & Footer. |
 | **Crop Margin Halaman** | Potong margin putih (atas, bawah, kiri, kanan) dalam milimeter untuk semua atau sebagian halaman. |
 | **Standarisasi Ukuran Kertas** | Seragamkan ukuran halaman ke A4, Letter, Legal, A5, atau A3 dengan rasio aspek terjaga. |
@@ -114,11 +115,13 @@ Dilengkapi kotak pencarian alat dan filter kategori langsung di dalam aplikasi:
 | **Editor Metadata PDF** | Ubah `Title`, `Author`, `Subject`, `Keywords` atau bersihkan seluruh metadata `/Info` dan XMP. |
 | **Auto-Redact Kata Kunci** | Cari otomatis kata kunci sensitif (mis. NIK, email, rahasia) di semua halaman lalu lakukan redaksi permanen. |
 
-#### Optimasi & Perbaikan (2 Alat)
+#### Optimasi, Perbaikan & Audit (4 Alat)
 | Alat | Fungsi |
 |---|---|
 | **Kompres PDF (3 Level)** | **Level 1 Lossless** (teks tetap tajam), **Level 2 Seimbang** (JPEG 75%), **Level 3 Maksimal** (JPEG 52% untuk scan besar). |
 | **Perbaiki PDF Rusak** | Bersihkan objek tidak terpakai/rusak dan bangun ulang tabel XRef ke PDF 1.7 (dengan fallback rekonstruksi via PDFium). |
+| **Inspeksi Font, Lampiran & PDF/A** | Cek versi PDF, inventaris font (tertanam/tidak), layer (OCG), field formulir, daftar & ekstrak file lampiran tertanam, checklist kesiapan arsip PDF/A-2b, dan ekspor laporan HTML. |
+| **Cek Aksesibilitas (A11y)** | Audit aturan aksesibilitas (izin teks, Title, bahasa `/Lang`, Tagged PDF, bookmark, halaman gambar-saja, tab order `/Tabs /S`, tooltip form), ekspor laporan HTML, dan perbaikan aman otomatis. |
 
 #### Pipeline Otomatis (1 Alat)
 | Alat | Fungsi |
@@ -144,6 +147,7 @@ Preset bawaan yang tersedia:
 | `Ctrl + P` | Cetak dokumen (dialog print Windows) |
 | `Ctrl + F` | Buka/tutup panel pencarian teks |
 | `F3` / `Shift + F3` | Hasil pencarian berikutnya / sebelumnya |
+| `Ctrl + K` | Buka Command Palette (cari perintah & alat cepat) |
 | `Ctrl + G` | Loncat ke nomor halaman tertentu |
 | `Ctrl + Z` | Undo |
 | `Ctrl + Y` / `Ctrl + Shift + Z` | Redo |
@@ -252,16 +256,17 @@ RustPDF/
 │   ├── app.rs                  # UI utama (Viewer, Sidebar, Toolbar, Modal, Shortcut, OCR)
 │   ├── models.rs               # Struct konfigurasi, anotasi, metadata, outline, & state modal
 │   ├── pdf_engine.rs           # Loader dokumen PDF (lopdf + PDFium), metadata, & outline
+│   ├── audit.rs                # Inspeksi struktur/font/lampiran, audit PDF/A-2b & aksesibilitas, laporan HTML
 │   ├── editor.rs               # Simpan in-place (anotasi, redaksi permanen, rotasi, urutan)
 │   ├── selection.rs            # Logika seleksi teks presisi karakter, kata, & baris
 │   ├── security.rs             # Enkripsi PDF Standard Security Handler (RC4-128, ISO 32000-1)
 │   ├── printing.rs             # Cetak native Windows melalui dialog PrintDlgW + GDI
 │   ├── toolkit.rs              # Utilitas inti (merge, rotate, extract, watermark, images, dsb.)
-│   ├── stirling_tools.rs       # Engine 22 alat pengolahan PDF (murni Rust + PDFium)
+│   ├── stirling_tools.rs       # Engine 24 alat pengolahan PDF (murni Rust + PDFium)
 │   ├── stirling_ui.rs          # Antarmuka katalog, pencarian, dan form Tool Suite
 │   └── pipeline.rs             # Engine workflow batch berantai & preset otomatis
 ├── installer/
-│   ├── RustPDF.iss             # Skrip installer Windows (Inno Setup 6, v0.2.2)
+│   ├── RustPDF.iss             # Skrip installer Windows (Inno Setup 6, v0.2.3)
 │   └── output/
 │       └── RustPDF-Setup-0.2.0.exe # Installer Windows siap pakai (~6.8 MB)
 ├── dist/

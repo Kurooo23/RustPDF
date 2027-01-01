@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod audit;
 mod editor;
 mod models;
 mod pdf_engine;

@@ -23,7 +23,7 @@ use std::time::Instant;
 // Shared Helpers
 // ---------------------------------------------------------------------------
 
-fn load_unlocked(path: &Path, open_password: Option<&str>) -> Result<Document, String> {
+pub(crate) fn load_unlocked(path: &Path, open_password: Option<&str>) -> Result<Document, String> {
     let mut doc = Document::load(path)
         .map_err(|e| format!("Gagal membaca PDF '{}': {}", path.display(), e))?;
     if doc.is_encrypted() {
@@ -37,7 +37,7 @@ fn load_unlocked(path: &Path, open_password: Option<&str>) -> Result<Document, S
     Ok(doc)
 }
 
-fn save_atomic(doc: &mut Document, output_path: &Path) -> Result<(), String> {
+pub(crate) fn save_atomic(doc: &mut Document, output_path: &Path) -> Result<(), String> {
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() {
             let _ = fs::create_dir_all(parent);
@@ -1990,6 +1990,127 @@ pub fn overlay_pdf(
     })
 }
 
+/// Walks up the /Parent chain and returns the first value found for `key`.
+fn find_inherited_attr(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<Object> {
+    let mut current = doc
+        .get_object(page_id)
+        .and_then(Object::as_dict)
+        .ok()?
+        .get(b"Parent")
+        .and_then(Object::as_reference)
+        .ok();
+    let mut depth = 0;
+    while let Some(id) = current {
+        depth += 1;
+        if depth > 32 {
+            break;
+        }
+        let dict = doc.get_object(id).and_then(Object::as_dict).ok()?;
+        if let Ok(val) = dict.get(key) {
+            let resolved = match val {
+                Object::Reference(r) => doc.get_object(*r).ok().cloned().unwrap_or(Object::Null),
+                other => other.clone(),
+            };
+            return Some(resolved);
+        }
+        current = dict.get(b"Parent").and_then(Object::as_reference).ok();
+    }
+    None
+}
+
+/// Inserts a blank page at `insert_position` (1-based index of the new page;
+/// `1` inserts at the very beginning, values `> total_pages` append at the end).
+pub fn insert_blank_page(
+    input_path: &Path,
+    open_password: Option<&str>,
+    insert_position: usize,
+    page_size: StandardPageSize,
+    output_path: &Path,
+) -> Result<ToolkitStats, String> {
+    let start = Instant::now();
+    let orig_size = fs::metadata(input_path).map(|m| m.len()).unwrap_or(0);
+    let mut doc = load_unlocked(input_path, open_password)?;
+
+    let pages_map: BTreeMap<u32, ObjectId> = doc.get_pages();
+    let mut ordered_pages: Vec<ObjectId> = pages_map.values().copied().collect();
+    if ordered_pages.is_empty() {
+        return Err("Dokumen sumber tidak memiliki halaman.".to_string());
+    }
+
+    let pages_root_id = doc
+        .catalog()
+        .ok()
+        .and_then(|c| c.get(b"Pages").ok())
+        .and_then(|o| o.as_reference().ok())
+        .ok_or_else(|| "Struktur /Pages root tidak ditemukan.".to_string())?;
+
+    let (pw, ph) = page_size.dimensions_pt();
+    let blank_stream = doc.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
+    let mut page_dict = Dictionary::new();
+    page_dict.set("Type", Object::Name(b"Page".to_vec()));
+    page_dict.set("Parent", Object::Reference(pages_root_id));
+    page_dict.set(
+        "MediaBox",
+        Object::Array(vec![
+            Object::Integer(0),
+            Object::Integer(0),
+            Object::Real(pw),
+            Object::Real(ph),
+        ]),
+    );
+    page_dict.set("Resources", Object::Dictionary(Dictionary::new()));
+    page_dict.set("Contents", Object::Reference(blank_stream));
+    let blank_page_id = doc.add_object(Object::Dictionary(page_dict));
+
+    // Copy inherited attributes onto each page before flattening, otherwise pages
+    // that rely on an intermediate /Pages node lose fonts, size, or rotation.
+    for &pid in &ordered_pages {
+        materialize_page_attrs(&mut doc, pid);
+        for key in [b"CropBox".as_slice(), b"Rotate".as_slice()] {
+            let has_key = doc
+                .get_object(pid)
+                .and_then(Object::as_dict)
+                .map(|d| d.has(key))
+                .unwrap_or(true);
+            if has_key {
+                continue;
+            }
+            if let Some(val) = find_inherited_attr(&doc, pid, key) {
+                if let Ok(Object::Dictionary(d)) = doc.get_object_mut(pid) {
+                    d.set(key.to_vec(), val);
+                }
+            }
+        }
+    }
+
+    let idx = insert_position.saturating_sub(1).min(ordered_pages.len());
+    ordered_pages.insert(idx, blank_page_id);
+
+    // Ensure every retained page points directly to the flattened root /Pages
+    for &pid in &ordered_pages {
+        if let Ok(Object::Dictionary(d)) = doc.get_object_mut(pid) {
+            d.set("Parent", Object::Reference(pages_root_id));
+        }
+    }
+
+    if let Ok(Object::Dictionary(root_pages)) = doc.get_object_mut(pages_root_id) {
+        root_pages.set(
+            "Kids",
+            Object::Array(ordered_pages.iter().copied().map(Object::Reference).collect()),
+        );
+        root_pages.set("Count", Object::Integer(ordered_pages.len() as i64));
+    }
+
+    save_atomic(&mut doc, output_path)?;
+    let out_size = fs::metadata(output_path).map(|m| m.len()).unwrap_or(0);
+    Ok(ToolkitStats {
+        original_size_bytes: orig_size,
+        output_size_bytes: out_size,
+        duration_ms: start.elapsed().as_millis(),
+        pages_processed: ordered_pages.len(),
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Unit Tests
 // ---------------------------------------------------------------------------
@@ -2138,6 +2259,61 @@ mod tests {
         let &pid = cdoc.get_pages().get(&1).unwrap();
         let (cw, ch) = resolve_page_dimensions(&cdoc, pid);
         assert!(cw < 595.0 && ch < 841.0);
+
+        // Insert blank page at position 2
+        let with_blank = dir.join("with_blank.pdf");
+        let st = insert_blank_page(&md_pdf, None, 2, StandardPageSize::A4, &with_blank).unwrap();
+        assert_eq!(st.pages_processed, 2);
+        let bdoc = Document::load(&with_blank).unwrap();
+        assert_eq!(bdoc.get_pages().len(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn insert_blank_page_keeps_inherited_attributes_in_nested_page_tree() {
+        let dir = std::env::temp_dir().join(format!("rustpdf_nested_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("nested.pdf");
+
+        // Root /Pages -> intermediate /Pages (holds Resources, MediaBox, Rotate) -> page
+        let mut doc = Document::with_version("1.7");
+        let root_id = doc.new_object_id();
+        let mid_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        });
+        let cid = doc.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 14 Tf 72 500 Td (Halo) Tj ET".to_vec(),
+        ));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => mid_id, "Contents" => cid,
+        });
+        doc.objects.insert(mid_id, Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Parent" => root_id, "Kids" => vec![page_id.into()], "Count" => 1,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Rotate" => 90,
+        }));
+        doc.objects.insert(root_id, Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![mid_id.into()], "Count" => 1,
+        }));
+        let cat = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => root_id });
+        doc.trailer.set("Root", cat);
+        doc.save(&src).unwrap();
+
+        let out = dir.join("out.pdf");
+        insert_blank_page(&src, None, 1, StandardPageSize::A4, &out).unwrap();
+
+        let odoc = Document::load(&out).unwrap();
+        let pages = odoc.get_pages();
+        assert_eq!(pages.len(), 2);
+        let orig = odoc.get_object(*pages.get(&2).unwrap()).unwrap().as_dict().unwrap();
+        assert!(orig.has(b"Resources"), "inherited Resources must be kept");
+        assert!(orig.has(b"MediaBox"), "inherited MediaBox must be kept");
+        assert_eq!(orig.get(b"Rotate").unwrap().as_i64().unwrap(), 90);
 
         let _ = fs::remove_dir_all(&dir);
     }

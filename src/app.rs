@@ -309,8 +309,13 @@ pub struct RustPdfApp {
     pub selected_rects: Vec<(usize, SearchHighlightRect)>,
     pub ocr_attempted_pages: HashSet<usize>,
 
-    // Stirling-Class Native PDF Suite & Automation Pipeline
+    // Tool Suite & Automation Pipeline
     pub stirling_suite: crate::stirling_ui::StirlingSuiteState,
+
+    // Global Command Palette (Ctrl+K)
+    pub show_command_palette: bool,
+    pub command_palette_query: String,
+    pub focus_command_palette: bool,
 }
 
 fn bind_pdfium_library() -> Option<Pdfium> {
@@ -411,6 +416,9 @@ impl Default for RustPdfApp {
             selected_rects: Vec::new(),
             ocr_attempted_pages: HashSet::new(),
             stirling_suite: crate::stirling_ui::StirlingSuiteState::default(),
+            show_command_palette: false,
+            command_palette_query: String::new(),
+            focus_command_palette: false,
         }
     }
 }
@@ -1545,6 +1553,7 @@ impl eframe::App for RustPdfApp {
         let mut do_search_next = false;
         let mut do_search_prev = false;
         let mut do_goto_page = false;
+        let mut do_command_palette = false;
         let mut do_undo = false;
         let mut do_redo = false;
         let mut do_close_search = false;
@@ -1556,7 +1565,9 @@ impl eframe::App for RustPdfApp {
         let mut jump_last = false;
         let mut dropped_file = None;
 
-        let modal_open = self.active_modal != AppModal::None || self.watermark_modal_open;
+        let modal_open = self.active_modal != AppModal::None
+            || self.watermark_modal_open
+            || self.show_command_palette;
         let wants_kb = ctx.wants_keyboard_input();
 
         ctx.input(|i| {
@@ -1584,6 +1595,9 @@ impl eframe::App for RustPdfApp {
             }
             if i.modifiers.command && i.key_pressed(egui::Key::G) {
                 do_goto_page = true;
+            }
+            if i.modifiers.command && i.key_pressed(egui::Key::K) {
+                do_command_palette = true;
             }
             if i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z) {
                 do_undo = true;
@@ -1666,6 +1680,13 @@ impl eframe::App for RustPdfApp {
             self.goto_page_input = self.current_page.to_string();
             self.active_modal = AppModal::GoToPage;
         }
+        if do_command_palette {
+            self.show_command_palette = !self.show_command_palette;
+            if self.show_command_palette {
+                self.command_palette_query.clear();
+                self.focus_command_palette = true;
+            }
+        }
         if do_undo {
             self.undo_annotation();
         }
@@ -1673,6 +1694,9 @@ impl eframe::App for RustPdfApp {
             self.redo_annotation();
         }
         if do_close_search {
+            if self.show_command_palette {
+                self.show_command_palette = false;
+            }
             if self.show_search_bar {
                 self.show_search_bar = false;
             }
@@ -2868,8 +2892,9 @@ impl eframe::App for RustPdfApp {
                 }
             });
 
-        // Render Active Modal Dialogs
+        // Render Active Modal Dialogs & Command Palette (Ctrl+K)
         self.render_app_modals(ctx);
+        self.render_command_palette(ctx);
     }
 }
 
@@ -4370,6 +4395,196 @@ impl RustPdfApp {
                 }
             }
         });
+    }
+
+    fn render_command_palette(&mut self, ctx: &egui::Context) {
+        if !self.show_command_palette {
+            return;
+        }
+
+        #[derive(Clone)]
+        enum PaletteAction {
+            Open,
+            Save,
+            SaveAs,
+            Print,
+            Find,
+            GoToPage,
+            ToggleDarkReading,
+            FitWidth,
+            FitPage,
+            ResetZoom,
+            OpenOrganizer,
+            OpenToolSuite,
+            OpenTool(crate::stirling_ui::StirlingToolId),
+        }
+
+        let has_doc = self.loaded_doc.is_some();
+        let mut entries: Vec<(String, &'static str, &'static str, PaletteAction)> = vec![
+            ("Buka Dokumen PDF".to_string(), "File", "Ctrl+O open buka file", PaletteAction::Open),
+            ("Buka Katalog Tool Suite".to_string(), "Navigasi", "alat tool suite semua", PaletteAction::OpenToolSuite),
+            ("Mode Baca Gelap (Toggle)".to_string(), "Tampilan", "dark night malam baca tema", PaletteAction::ToggleDarkReading),
+            ("Reset Zoom 100%".to_string(), "Tampilan", "Ctrl+0 zoom reset 100", PaletteAction::ResetZoom),
+            ("Fit Width (Paskan Lebar)".to_string(), "Tampilan", "fit width lebar zoom", PaletteAction::FitWidth),
+            ("Fit Page (Paskan Halaman)".to_string(), "Tampilan", "fit page halaman zoom", PaletteAction::FitPage),
+        ];
+        if has_doc {
+            entries.extend([
+                ("Simpan Perubahan".to_string(), "File", "Ctrl+S save simpan", PaletteAction::Save),
+                ("Simpan Sebagai...".to_string(), "File", "Ctrl+Shift+S save as simpan", PaletteAction::SaveAs),
+                ("Cetak Dokumen".to_string(), "File", "Ctrl+P print cetak", PaletteAction::Print),
+                ("Cari Teks di Dokumen".to_string(), "Navigasi", "Ctrl+F find search cari", PaletteAction::Find),
+                ("Loncat ke Nomor Halaman".to_string(), "Navigasi", "Ctrl+G goto jump halaman", PaletteAction::GoToPage),
+                ("Organize Pages (Grid Halaman)".to_string(), "Halaman", "organize grid urut putar hapus", PaletteAction::OpenOrganizer),
+            ]);
+        }
+        for (id, title, cat, tags) in crate::stirling_ui::all_tool_entries() {
+            entries.push((title.to_string(), cat, tags, PaletteAction::OpenTool(id)));
+        }
+
+        let query = self.command_palette_query.trim().to_lowercase();
+        let filtered: Vec<_> = entries
+            .into_iter()
+            .filter(|(title, cat, tags, _)| {
+                if query.is_empty() {
+                    return true;
+                }
+                title.to_lowercase().contains(&query)
+                    || cat.to_lowercase().contains(&query)
+                    || tags.to_lowercase().contains(&query)
+            })
+            .collect();
+
+        let mut chosen: Option<PaletteAction> = None;
+        let mut keep_open = true;
+
+        egui::Window::new("Command Palette (Ctrl+K)")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
+            .fixed_size(Vec2::new(540.0, 420.0))
+            .open(&mut keep_open)
+            .show(ctx, |ui| {
+                let resp = ui.add_sized(
+                    [ui.available_width(), 32.0],
+                    egui::TextEdit::singleline(&mut self.command_palette_query)
+                        .hint_text("Ketik perintah atau nama alat (mis. pdf/a, a11y, split, dark, print)..."),
+                );
+                if self.focus_command_palette {
+                    resp.request_focus();
+                    self.focus_command_palette = false;
+                }
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if enter && !filtered.is_empty() {
+                    chosen = Some(filtered[0].3.clone());
+                }
+
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(4.0);
+
+                egui::ScrollArea::vertical()
+                    .max_height(330.0)
+                    .show(ui, |ui| {
+                        if filtered.is_empty() {
+                            ui.label(
+                                egui::RichText::new("Tidak ada perintah atau alat yang cocok.")
+                                    .color(Color32::from_rgb(160, 170, 185)),
+                            );
+                        }
+                        for (idx, (title, cat, _tags, act)) in filtered.iter().enumerate() {
+                            let is_first = idx == 0 && !query.is_empty();
+                            let fill = if is_first {
+                                Color32::from_rgb(35, 58, 95)
+                            } else {
+                                Color32::from_rgb(30, 34, 42)
+                            };
+                            let frame = egui::Frame::none()
+                                .fill(fill)
+                                .rounding(Rounding::same(5.0))
+                                .inner_margin(egui::Margin::symmetric(10.0, 7.0));
+                            let inner = frame.show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(title).strong().size(13.0));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(
+                                            egui::RichText::new(*cat)
+                                                .size(11.0)
+                                                .color(Color32::from_rgb(145, 165, 195)),
+                                        );
+                                    });
+                                });
+                            });
+                            if inner.response.interact(egui::Sense::click()).clicked() {
+                                chosen = Some(act.clone());
+                            }
+                            ui.add_space(3.0);
+                        }
+                    });
+            });
+
+        if !keep_open {
+            self.show_command_palette = false;
+        }
+        if let Some(action) = chosen {
+            self.show_command_palette = false;
+            match action {
+                PaletteAction::Open => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("PDF Documents", &["pdf"])
+                        .pick_file()
+                    {
+                        self.request_open_file(path);
+                    }
+                }
+                PaletteAction::Save => {
+                    self.save_current_document();
+                }
+                PaletteAction::SaveAs => {
+                    self.save_current_document_as();
+                }
+                PaletteAction::Print => {
+                    self.trigger_print();
+                }
+                PaletteAction::Find => {
+                    self.show_search_bar = true;
+                    self.focus_search_input = true;
+                }
+                PaletteAction::GoToPage => {
+                    self.goto_page_input = self.current_page.to_string();
+                    self.active_modal = AppModal::GoToPage;
+                }
+                PaletteAction::ToggleDarkReading => {
+                    self.dark_mode_reading = !self.dark_mode_reading;
+                    self.config.dark_reading = self.dark_mode_reading;
+                    self.config.save();
+                }
+                PaletteAction::FitWidth => {
+                    let avail_w = (self.last_viewport_size.x - 110.0).max(300.0);
+                    self.zoom = (avail_w / 650.0).clamp(0.25, 4.0);
+                }
+                PaletteAction::FitPage => {
+                    let avail_h = (self.last_viewport_size.y - 40.0).max(300.0);
+                    let page_h_at_1x = 650.0 / 0.7071;
+                    self.zoom = (avail_h / page_h_at_1x).clamp(0.25, 4.0);
+                }
+                PaletteAction::ResetZoom => {
+                    self.zoom = 1.0;
+                }
+                PaletteAction::OpenOrganizer => {
+                    self.view_mode = ViewMode::PageOrganizerGrid;
+                }
+                PaletteAction::OpenToolSuite => {
+                    self.stirling_suite.selected_tool = None;
+                    self.view_mode = ViewMode::ToolSuite;
+                }
+                PaletteAction::OpenTool(tool_id) => {
+                    self.stirling_suite.selected_tool = Some(tool_id);
+                    self.view_mode = ViewMode::ToolSuite;
+                }
+            }
+        }
     }
 
     fn render_app_modals(&mut self, ctx: &egui::Context) {

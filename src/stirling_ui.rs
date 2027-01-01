@@ -3,6 +3,7 @@
 //! 2. Dedicated execution page per selected tool (full description, options,
 //!    target picker, primary execute button, and result banner).
 
+use crate::audit::{self, AuditItem, AuditStatus, DocumentInspection};
 use crate::pipeline::{self, PipelineConfig, PipelineRunReport, PipelineStep};
 use crate::stirling_tools::{
     self, CompressLevel, CropMarginsMm, MetadataEdit, NupLayout, PageNumPosition,
@@ -70,7 +71,17 @@ pub enum StirlingToolId {
     AutoRedact,
     CompressPdf,
     RepairPdf,
+    PdfInspectorAndPdfA,
+    AccessibilityAudit,
     BatchPipeline,
+}
+
+/// Public summary of every tool in the Tool Suite (used by the Ctrl+K Command Palette).
+pub fn all_tool_entries() -> Vec<(StirlingToolId, &'static str, &'static str, &'static str)> {
+    TOOLS
+        .iter()
+        .map(|t| (t.id, t.title, t.category.label(), t.search_tags))
+        .collect()
 }
 
 struct ToolMeta {
@@ -273,9 +284,27 @@ const TOOLS: &[ToolMeta] = &[
         badge: "FX",
         title: "Perbaiki PDF Rusak",
         category: SuiteCategory::Optimize,
-        description: "Bersihkan objek rusak/yatim dan bangun ulang tabel XRef menjadi PDF 1.7 yang sehat (dilengkapi fallback rekonstruksi via PDFium jika rusak berat).",
+        description: "Bersihkan objek tidak terpakai/rusak dan bangun ulang tabel XRef menjadi PDF 1.7 yang sehat (dilengkapi fallback rekonstruksi via PDFium jika rusak berat).",
         needs_input_pdf: true,
         search_tags: "repair perbaiki rusak corrupt xref fix",
+    },
+    ToolMeta {
+        id: StirlingToolId::PdfInspectorAndPdfA,
+        badge: "PA",
+        title: "Inspeksi Font, Lampiran & PDF/A",
+        category: SuiteCategory::Optimize,
+        description: "Periksa versi PDF, inventaris font (tertanam/tidak), layer (OCG), field formulir, daftar & ekstrak file lampiran tertanam, serta checklist kesiapan arsip PDF/A-2b.",
+        needs_input_pdf: true,
+        search_tags: "inspect inspeksi font embedded lampiran attachment ekstrak pdf/a pdfa preflight audit report html",
+    },
+    ToolMeta {
+        id: StirlingToolId::AccessibilityAudit,
+        badge: "A1",
+        title: "Cek Aksesibilitas (A11y)",
+        category: SuiteCategory::Optimize,
+        description: "Audit kelayakan aksesibilitas dokumen (izin teks, Title, bahasa /Lang, Tagged PDF, bookmark, halaman gambar-saja, tab order, tooltip form) beserta perbaikan aman otomatis.",
+        needs_input_pdf: true,
+        search_tags: "accessibility aksesibilitas a11y lang title tagged bookmark audit fix html",
     },
     // --- Pipeline Otomatis ---
     ToolMeta {
@@ -330,6 +359,18 @@ pub struct StirlingSuiteState {
     pub pipeline_rotate_deg: i32,
     pub pipeline_report: Option<PipelineRunReport>,
 
+    // Insert Blank Page
+    pub blank_insert_pos: usize,
+    pub blank_page_size: StandardPageSize,
+
+    // Audit & Inspection
+    pub audit_inspection: Option<DocumentInspection>,
+    pub audit_pdfa_items: Vec<AuditItem>,
+    pub audit_a11y_items: Vec<AuditItem>,
+    pub a11y_fix_title: String,
+    pub a11y_fix_lang: String,
+    pub a11y_fix_strip_actions: bool,
+
     // Result feedback
     pub last_result_msg: String,
     pub last_result_is_err: bool,
@@ -375,6 +416,14 @@ impl Default for StirlingSuiteState {
             pipeline_password: String::new(),
             pipeline_rotate_deg: 90,
             pipeline_report: None,
+            blank_insert_pos: 1,
+            blank_page_size: StandardPageSize::A4,
+            audit_inspection: None,
+            audit_pdfa_items: Vec::new(),
+            audit_a11y_items: Vec::new(),
+            a11y_fix_title: String::new(),
+            a11y_fix_lang: "id".to_string(),
+            a11y_fix_strip_actions: true,
             last_result_msg: String::new(),
             last_result_is_err: false,
             last_output_pdf: None,
@@ -1053,6 +1102,55 @@ fn render_tool_controls(
                     }
                 }
             });
+
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Sisipkan Halaman Kosong").strong());
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Posisi halaman baru:");
+                ui.add(egui::DragValue::new(&mut state.blank_insert_pos).clamp_range(1..=9999));
+                ui.label("Ukuran:");
+                egui::ComboBox::from_id_source("blank_page_size_cb")
+                    .selected_text(state.blank_page_size.label())
+                    .show_ui(ui, |ui| {
+                        for sz in [
+                            StandardPageSize::A4,
+                            StandardPageSize::Letter,
+                            StandardPageSize::Legal,
+                            StandardPageSize::A5,
+                            StandardPageSize::A3,
+                        ] {
+                            ui.selectable_value(&mut state.blank_page_size, sz, sz.label());
+                        }
+                    });
+                if ui.add_sized([200.0, 30.0], egui::Button::new("Sisipkan Halaman Kosong...")).clicked() {
+                    if let Some(src) = effective_input {
+                        if let Some(out) = rfd::FileDialog::new().set_file_name("with_blank_page.pdf").save_file() {
+                            match stirling_tools::insert_blank_page(
+                                src,
+                                effective_pw,
+                                state.blank_insert_pos,
+                                state.blank_page_size,
+                                &out,
+                            ) {
+                                Ok(st) => {
+                                    let m = format!(
+                                        "Halaman kosong disisipkan di posisi {} (total {} halaman, {} ms).",
+                                        state.blank_insert_pos, st.pages_processed, st.duration_ms
+                                    );
+                                    *status_out = m.clone();
+                                    state.set_ok(m, Some(out));
+                                }
+                                Err(e) => state.set_err(e),
+                            }
+                        }
+                    } else {
+                        state.set_err("Pilih berkas PDF sumber terlebih dahulu.".into());
+                    }
+                }
+            });
         }
 
         StirlingToolId::PageNumbersAndHeader => {
@@ -1639,6 +1737,282 @@ fn render_tool_controls(
                         match stirling_tools::repair_pdf(src, effective_pw, pdfium, &out) {
                             Ok(st) => {
                                 let m = format!("PDF berhasil direkonstruksi ({} halaman, {}, {} ms).", st.pages_processed, format_kb(st.output_size_bytes), st.duration_ms);
+                                *status_out = m.clone();
+                                state.set_ok(m, Some(out));
+                            }
+                            Err(e) => state.set_err(e),
+                        }
+                    }
+                } else {
+                    state.set_err("Pilih berkas PDF sumber terlebih dahulu.".into());
+                }
+            }
+        }
+
+        StirlingToolId::PdfInspectorAndPdfA => {
+            ui.horizontal_wrapped(|ui| {
+                if primary_button(ui, "Analisis Dokumen & PDF/A").clicked() {
+                    if let Some(src) = effective_input {
+                        match audit::inspect_document(src, effective_pw) {
+                            Ok(info) => {
+                                let pdfa = audit::run_pdfa_check(&info);
+                                let a11y = audit::run_accessibility_check(&info);
+                                let fails = pdfa.iter().filter(|i| i.status == AuditStatus::Fail).count();
+                                let m = format!(
+                                    "Audit selesai: {} halaman, {} font, {} lampiran, {} item PDF/A perlu perhatian.",
+                                    info.page_count,
+                                    info.fonts.len(),
+                                    info.attachments.len(),
+                                    fails
+                                );
+                                *status_out = m.clone();
+                                state.audit_inspection = Some(info);
+                                state.audit_pdfa_items = pdfa;
+                                state.audit_a11y_items = a11y;
+                                state.set_ok(m, None);
+                            }
+                            Err(e) => state.set_err(e),
+                        }
+                    } else {
+                        state.set_err("Pilih berkas PDF sumber terlebih dahulu.".into());
+                    }
+                }
+                if state.audit_inspection.is_some()
+                    && ui.add_sized([220.0, 34.0], egui::Button::new("Ekspor Laporan Audit (HTML)...")).clicked()
+                {
+                    if let Some(ref info) = state.audit_inspection {
+                        let name = effective_input
+                            .and_then(|p| p.file_name())
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "dokumen.pdf".to_string());
+                        if let Some(out) = rfd::FileDialog::new()
+                            .add_filter("HTML", &["html"])
+                            .set_file_name("laporan_audit_pdf.html")
+                            .save_file()
+                        {
+                            match audit::export_audit_report_html(
+                                &name,
+                                info,
+                                &state.audit_pdfa_items,
+                                &state.audit_a11y_items,
+                                &out,
+                            ) {
+                                Ok(()) => {
+                                    let m = format!("Laporan audit disimpan ke {}", out.display());
+                                    *status_out = m.clone();
+                                    state.set_ok(m, None);
+                                }
+                                Err(e) => state.set_err(e),
+                            }
+                        }
+                    }
+                }
+            });
+
+            if let Some(info) = state.audit_inspection.clone() {
+                ui.add_space(10.0);
+                egui::Grid::new("pdf_inspect_meta")
+                    .num_columns(4)
+                    .spacing([18.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("Versi PDF:").strong());
+                        ui.label(&info.pdf_version);
+                        ui.label(egui::RichText::new("Enkripsi:").strong());
+                        ui.label(if info.is_encrypted { "Ya" } else { "Tidak" });
+                        ui.end_row();
+                        ui.label(egui::RichText::new("Halaman / Objek:").strong());
+                        ui.label(format!("{} / {}", info.page_count, info.object_count));
+                        ui.label(egui::RichText::new("Trailer /ID:").strong());
+                        ui.label(if info.has_id { "Ada" } else { "Tidak ada" });
+                        ui.end_row();
+                        ui.label(egui::RichText::new("Bookmark / Layer:").strong());
+                        ui.label(format!("{} / {}", info.bookmark_count, info.layer_count));
+                        ui.label(egui::RichText::new("Form / Lampiran:").strong());
+                        ui.label(format!("{} / {}", info.form_field_count, info.attachments.len()));
+                        ui.end_row();
+                        ui.label(egui::RichText::new("Metadata /Info:").strong());
+                        ui.label(if info.has_info { "Ada" } else { "Tidak ada" });
+                        ui.label(egui::RichText::new("Tagged PDF:").strong());
+                        ui.label(if info.has_mark_info_marked && info.has_struct_tree { "Ya" } else { "Tidak" });
+                        ui.end_row();
+                    });
+
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Checklist Kesiapan PDF/A-2b").strong());
+                ui.add_space(4.0);
+                for item in &state.audit_pdfa_items {
+                    let col = match item.status {
+                        AuditStatus::Pass => Color32::from_rgb(74, 222, 128),
+                        AuditStatus::Warn => Color32::from_rgb(251, 191, 36),
+                        AuditStatus::Fail => Color32::from_rgb(248, 113, 113),
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new(format!("[{}]", item.status.label())).strong().color(col));
+                        ui.label(egui::RichText::new(&item.rule).strong());
+                        if item.fixable && item.status != AuditStatus::Pass {
+                            ui.label(egui::RichText::new("(dapat diperbaiki)").size(11.0).color(Color32::from_rgb(125, 211, 252)));
+                        }
+                        ui.label(egui::RichText::new(format!("— {}", item.detail)).size(11.5).color(Color32::from_rgb(175, 185, 200)));
+                    });
+                }
+
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new(format!("Inventaris Font ({})", info.fonts.len())).strong());
+                if info.fonts.is_empty() {
+                    ui.label(egui::RichText::new("Tidak ada font terdeteksi.").size(11.5).color(Color32::from_rgb(160, 170, 185)));
+                } else {
+                    for f in info.fonts.iter().take(20) {
+                        let col = if f.embedded { Color32::from_rgb(74, 222, 128) } else { Color32::from_rgb(248, 113, 113) };
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(if f.embedded { "[Tertanam]" } else { "[Belum tertanam]" }).size(11.5).color(col));
+                            ui.label(format!("{} ({})", f.name, f.subtype));
+                        });
+                    }
+                }
+
+                if !info.attachments.is_empty() {
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new(format!("Lampiran Tertanam ({})", info.attachments.len())).strong());
+                        if ui.button("Ekstrak Semua Lampiran ke Folder...").clicked() {
+                            if let Some(src) = effective_input {
+                                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                                    match audit::extract_attachments(src, effective_pw, &dir) {
+                                        Ok(files) => {
+                                            let m = format!("{} lampiran berhasil diekstrak ke {}", files.len(), dir.display());
+                                            *status_out = m.clone();
+                                            state.set_ok(m, None);
+                                        }
+                                        Err(e) => state.set_err(e),
+                                    }
+                                }
+                            }
+                        }
+                    });
+                    for a in info.attachments.iter().take(15) {
+                        ui.label(egui::RichText::new(format!("• {} ({})", a.name, format_kb(a.size_bytes))).size(11.5));
+                    }
+                }
+            }
+        }
+
+        StirlingToolId::AccessibilityAudit => {
+            ui.horizontal_wrapped(|ui| {
+                if primary_button(ui, "Jalankan Cek Aksesibilitas").clicked() {
+                    if let Some(src) = effective_input {
+                        match audit::inspect_document(src, effective_pw) {
+                            Ok(info) => {
+                                let pdfa = audit::run_pdfa_check(&info);
+                                let a11y = audit::run_accessibility_check(&info);
+                                let issues = a11y.iter().filter(|i| i.status != AuditStatus::Pass).count();
+                                let m = format!(
+                                    "Cek aksesibilitas selesai: {} aturan lulus, {} perlu perhatian.",
+                                    a11y.len() - issues,
+                                    issues
+                                );
+                                *status_out = m.clone();
+                                if state.a11y_fix_title.is_empty() {
+                                    state.a11y_fix_title = info.title.clone().unwrap_or_default();
+                                }
+                                state.audit_inspection = Some(info);
+                                state.audit_pdfa_items = pdfa;
+                                state.audit_a11y_items = a11y;
+                                state.set_ok(m, None);
+                            }
+                            Err(e) => state.set_err(e),
+                        }
+                    } else {
+                        state.set_err("Pilih berkas PDF sumber terlebih dahulu.".into());
+                    }
+                }
+                if state.audit_inspection.is_some()
+                    && ui.add_sized([220.0, 34.0], egui::Button::new("Ekspor Laporan Audit (HTML)...")).clicked()
+                {
+                    if let Some(ref info) = state.audit_inspection {
+                        let name = effective_input
+                            .and_then(|p| p.file_name())
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "dokumen.pdf".to_string());
+                        if let Some(out) = rfd::FileDialog::new()
+                            .add_filter("HTML", &["html"])
+                            .set_file_name("laporan_aksesibilitas.html")
+                            .save_file()
+                        {
+                            match audit::export_audit_report_html(
+                                &name,
+                                info,
+                                &state.audit_pdfa_items,
+                                &state.audit_a11y_items,
+                                &out,
+                            ) {
+                                Ok(()) => {
+                                    let m = format!("Laporan disimpan ke {}", out.display());
+                                    *status_out = m.clone();
+                                    state.set_ok(m, None);
+                                }
+                                Err(e) => state.set_err(e),
+                            }
+                        }
+                    }
+                }
+            });
+
+            if !state.audit_a11y_items.is_empty() {
+                ui.add_space(10.0);
+                for item in &state.audit_a11y_items {
+                    let col = match item.status {
+                        AuditStatus::Pass => Color32::from_rgb(74, 222, 128),
+                        AuditStatus::Warn => Color32::from_rgb(251, 191, 36),
+                        AuditStatus::Fail => Color32::from_rgb(248, 113, 113),
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new(format!("[{}]", item.status.label())).strong().color(col));
+                        ui.label(egui::RichText::new(&item.rule).strong());
+                        if item.fixable && item.status != AuditStatus::Pass {
+                            ui.label(egui::RichText::new("(dapat diperbaiki)").size(11.0).color(Color32::from_rgb(125, 211, 252)));
+                        }
+                        ui.label(egui::RichText::new(format!("— {}", item.detail)).size(11.5).color(Color32::from_rgb(175, 185, 200)));
+                    });
+                }
+            }
+
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Perbaikan Aman Otomatis (Title, /Lang, /Tabs /S)").strong());
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Judul (Title):");
+                ui.add_sized([220.0, 24.0], egui::TextEdit::singleline(&mut state.a11y_fix_title));
+                ui.label("Bahasa (/Lang):");
+                ui.add_sized([70.0, 24.0], egui::TextEdit::singleline(&mut state.a11y_fix_lang));
+            });
+            ui.checkbox(
+                &mut state.a11y_fix_strip_actions,
+                "Bersihkan aksi OpenAction / AA / JavaScript berisiko",
+            );
+            ui.add_space(6.0);
+            if ui.add_sized([240.0, 32.0], egui::Button::new("Terapkan Perbaikan & Simpan...")).clicked() {
+                if let Some(src) = effective_input {
+                    if let Some(out) = rfd::FileDialog::new().set_file_name("accessible.pdf").save_file() {
+                        let title_opt = if state.a11y_fix_title.trim().is_empty() {
+                            None
+                        } else {
+                            Some(state.a11y_fix_title.as_str())
+                        };
+                        match audit::apply_safe_accessibility_fixes(
+                            src,
+                            effective_pw,
+                            title_opt,
+                            &state.a11y_fix_lang,
+                            state.a11y_fix_strip_actions,
+                            &out,
+                        ) {
+                            Ok((count, st)) => {
+                                let m = format!(
+                                    "{} perbaikan aman diterapkan ({} halaman, {} ms).",
+                                    count, st.pages_processed, st.duration_ms
+                                );
                                 *status_out = m.clone();
                                 state.set_ok(m, Some(out));
                             }

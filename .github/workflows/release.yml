@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version label for manual test build (e.g. 0.2.2)"
+        description: "Version label for manual test build (e.g. 0.2.3)"
         required: false
-        default: "0.2.2"
+        default: "0.2.3"
 
 concurrency:
   group: release-${{ github.ref }}
